@@ -1,0 +1,318 @@
+import { useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Loader2, Pencil, Plus, Search, UserCheck, UserX, Users } from 'lucide-react';
+import { toast } from 'sonner';
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Badge } from '@/components/ui/badge';
+import { Switch } from '@/components/ui/switch';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { api } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import type { ManagedUser, Role } from '@/lib/types';
+
+const DIVISIONS = [
+  'NOC IP Core',
+  'Direktorat Operasional',
+  'Direktorat Infrastruktur',
+  'Direktorat Komersil',
+  'Direktorat Technical',
+];
+
+type FormState = {
+  name: string;
+  email: string;
+  password: string;
+  role: Role;
+  division: string;
+  active: boolean;
+};
+
+const emptyForm: FormState = {
+  name: '',
+  email: '',
+  password: '',
+  role: 'ENGINEER',
+  division: 'NOC IP Core',
+  active: true,
+};
+
+export function UsersPanel() {
+  const { user: me } = useAuth();
+  const queryClient = useQueryClient();
+  const [search, setSearch] = useState('');
+  const [open, setOpen] = useState(false);
+  const [editing, setEditing] = useState<ManagedUser | null>(null);
+  const [form, setForm] = useState<FormState>(emptyForm);
+  const [saving, setSaving] = useState(false);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['users'],
+    queryFn: () => api.get<{ users: ManagedUser[] }>('/api/users'),
+  });
+
+  const users = data?.users ?? [];
+  const filtered = useMemo(() => {
+    const term = search.trim().toLowerCase();
+    if (!term) return users;
+    return users.filter((u) =>
+      [u.name, u.email, u.division, u.role].filter(Boolean).some((v) => String(v).toLowerCase().includes(term)),
+    );
+  }, [users, search]);
+
+  const invalidate = () => {
+    queryClient.invalidateQueries({ queryKey: ['users'] });
+    queryClient.invalidateQueries({ queryKey: ['engineers'] });
+  };
+
+  const openCreate = () => {
+    setEditing(null);
+    setForm(emptyForm);
+    setOpen(true);
+  };
+
+  const openEdit = (u: ManagedUser) => {
+    setEditing(u);
+    setForm({
+      name: u.name,
+      email: u.email,
+      password: '',
+      role: u.role,
+      division: u.division ?? 'NOC IP Core',
+      active: u.active,
+    });
+    setOpen(true);
+  };
+
+  const save = async () => {
+    if (!form.name.trim() || !form.email.trim()) {
+      toast.error('Nama dan email wajib diisi');
+      return;
+    }
+    if (!editing && form.password.length < 6) {
+      toast.error('Password minimal 6 karakter');
+      return;
+    }
+    if (form.password && form.password.length < 6) {
+      toast.error('Password minimal 6 karakter');
+      return;
+    }
+    setSaving(true);
+    try {
+      const body: Record<string, unknown> = {
+        name: form.name.trim(),
+        email: form.email.trim(),
+        role: form.role,
+        division: form.division,
+        active: form.active,
+      };
+      if (form.password) body.password = form.password;
+
+      if (editing) {
+        await api.put(`/api/users/${editing.id}`, body);
+        toast.success('User diperbarui');
+      } else {
+        await api.post('/api/users', body);
+        toast.success('User baru dibuat');
+      }
+      invalidate();
+      setOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan user');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const toggleActive = async (u: ManagedUser) => {
+    if (u.id === me?.id) {
+      toast.error('Tidak dapat menonaktifkan akun sendiri');
+      return;
+    }
+    if (u.active && !window.confirm(`Nonaktifkan user ${u.name}?`)) return;
+    try {
+      await api.put(`/api/users/${u.id}`, { active: !u.active });
+      toast.success(u.active ? 'User dinonaktifkan' : 'User diaktifkan');
+      invalidate();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal mengubah status user');
+    }
+  };
+
+  const isSelf = editing?.id === me?.id;
+
+  return (
+    <Card>
+      <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+        <div>
+          <CardTitle>Pengguna &amp; Role</CardTitle>
+          <CardDescription>
+            Kelola akun staff NOC, role ENGINEER/MANAGER, divisi, dan reset password.
+          </CardDescription>
+        </div>
+        <Button onClick={openCreate} className="w-full sm:w-auto">
+          <Plus className="h-4 w-4" /> Tambah User
+        </Button>
+      </CardHeader>
+      <CardContent className="space-y-3">
+        <div className="relative">
+          <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Cari nama, email, atau divisi…"
+            className="h-11 pl-9"
+          />
+        </div>
+
+        {isLoading ? (
+          <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat user…
+          </div>
+        ) : filtered.length === 0 ? (
+          <div className="flex flex-col items-center justify-center gap-1 py-10 text-sm text-muted-foreground">
+            <Users className="h-6 w-6" /> Tidak ada user yang cocok.
+          </div>
+        ) : (
+          <div className="divide-y divide-border rounded-md border border-border">
+            {filtered.map((u) => {
+              const self = u.id === me?.id;
+              return (
+                <div key={u.id} className="flex flex-col gap-2 px-3 py-3 sm:flex-row sm:items-center">
+                  <div className="flex min-w-0 items-center gap-3">
+                    <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-primary/10 text-xs font-semibold text-primary">
+                      {u.name.slice(0, 1).toUpperCase()}
+                    </div>
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5">
+                        <span className="truncate text-sm font-medium">{u.name}</span>
+                        {self && <Badge variant="outline" className="text-[9px]">Anda</Badge>}
+                      </div>
+                      <div className="truncate font-mono text-[11px] text-muted-foreground">{u.email}</div>
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+                    <Badge variant={u.role === 'MANAGER' ? 'purple' : 'info'}>{u.role}</Badge>
+                    <Badge variant={u.active ? 'success' : 'muted'}>{u.active ? 'Aktif' : 'Nonaktif'}</Badge>
+                    <span className="text-[11px] text-muted-foreground">{u.division ?? '—'}</span>
+                    <span className="text-[11px] text-muted-foreground">
+                      · {u._count?.assignedTickets ?? 0} tiket
+                    </span>
+                    <div className="ml-auto flex items-center gap-1">
+                      <Button variant="ghost" size="iconSm" onClick={() => openEdit(u)} title="Edit user">
+                        <Pencil className="h-3.5 w-3.5" />
+                      </Button>
+                      <Button
+                        variant="ghost"
+                        size="iconSm"
+                        onClick={() => void toggleActive(u)}
+                        disabled={self}
+                        title={u.active ? 'Nonaktifkan' : 'Aktifkan'}
+                        className={u.active ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}
+                      >
+                        {u.active ? <UserX className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />}
+                      </Button>
+                    </div>
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </CardContent>
+
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle>{editing ? 'Edit User' : 'Tambah User'}</DialogTitle>
+            <DialogDescription>
+              {editing ? 'Perbarui data, role, atau reset password user.' : 'Buat akun staff NOC baru.'}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid gap-3">
+            <div className="grid gap-1.5">
+              <Label>Nama *</Label>
+              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Nama lengkap" />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>Email *</Label>
+              <Input
+                type="email"
+                value={form.email}
+                onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
+                placeholder="nama@ipcore.local"
+              />
+            </div>
+            <div className="grid gap-1.5">
+              <Label>{editing ? 'Reset Password (opsional)' : 'Password *'}</Label>
+              <Input
+                type="password"
+                autoComplete="new-password"
+                value={form.password}
+                onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
+                placeholder={editing ? 'Kosongkan jika tidak diubah' : 'Minimal 6 karakter'}
+              />
+            </div>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+              <div className="grid gap-1.5">
+                <Label>Role</Label>
+                <Select
+                  value={form.role}
+                  onValueChange={(v) => setForm((f) => ({ ...f, role: v as Role }))}
+                  disabled={isSelf}
+                >
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="ENGINEER">ENGINEER · NOC Staff</SelectItem>
+                    <SelectItem value="MANAGER">MANAGER · IP Core Lead</SelectItem>
+                  </SelectContent>
+                </Select>
+                {isSelf && <p className="text-[10px] text-muted-foreground">Role akun sendiri tidak dapat diturunkan.</p>}
+              </div>
+              <div className="grid gap-1.5">
+                <Label>Divisi</Label>
+                <Select value={form.division} onValueChange={(v) => setForm((f) => ({ ...f, division: v }))}>
+                  <SelectTrigger><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {DIVISIONS.map((d) => (
+                      <SelectItem key={d} value={d}>{d}</SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              </div>
+            </div>
+
+            {editing && (
+              <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
+                <div>
+                  <div className="text-sm font-medium">Status Akun</div>
+                  <div className="text-[11px] text-muted-foreground">
+                    User nonaktif tidak bisa login, tetapi riwayat tiket tetap tersimpan.
+                  </div>
+                </div>
+                <Switch
+                  checked={form.active}
+                  onCheckedChange={(v) => setForm((f) => ({ ...f, active: v }))}
+                  disabled={isSelf}
+                />
+              </div>
+            )}
+          </div>
+
+          <DialogFooter>
+            <Button variant="outline" onClick={() => setOpen(false)}>Batal</Button>
+            <Button onClick={() => void save()} disabled={saving}>
+              {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
+              {editing ? 'Simpan Perubahan' : 'Buat User'}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </Card>
+  );
+}
