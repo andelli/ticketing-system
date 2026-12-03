@@ -1,0 +1,94 @@
+import type { FastifyInstance } from 'fastify';
+import { z } from 'zod';
+import { prisma } from '../prisma.js';
+import { badRequest } from '../lib/errors.js';
+import { getAllSettings, setSetting, DEFAULT_SETTINGS } from '../lib/settings.js';
+import { getSlaTargets, DEFAULT_SLA_TARGETS, type SlaTargets } from '../lib/sla.js';
+import { renderTicketId, DEFAULT_TICKET_ID_FORMAT } from '../lib/ticketId.js';
+import { writeAudit } from '../lib/audit.js';
+
+const FORMAT_TOKEN_RE = /^\{(CAT|YYYY|YY|MM|DD|SEQ(?::\d+)?)\}|[^{}]+$/;
+
+function validateFormat(format: string): string[] {
+  const tokens = format.match(/\{[^}]*\}/g) || [];
+  const errors: string[] = [];
+  for (const t of tokens) {
+    if (!/^\{(CAT|YYYY|YY|MM|DD|SEQ(:\d+)?)\}$/.test(t)) errors.push(`Token tidak dikenal: ${t}`);
+  }
+  if (!format.includes('{CAT}')) errors.push('Format wajib mengandung {CAT}');
+  if (!format.includes('{SEQ')) errors.push('Format wajib mengandung {SEQ:N}');
+  if (/\{SEQ:0*\}/.test(format)) errors.push('Lebar SEQ minimal 1');
+  void FORMAT_TOKEN_RE;
+  return errors;
+}
+
+export async function settingsRoutes(app: FastifyInstance) {
+  app.get('/', { preHandler: [app.authenticate, app.requireManager] }, async () => {
+    const settings = await getAllSettings();
+    const slaTargets = await getSlaTargets();
+    return {
+      settings: { ...DEFAULT_SETTINGS, ...settings },
+      slaTargets,
+      defaultSlaTargets: DEFAULT_SLA_TARGETS,
+      defaultTicketIdFormat: DEFAULT_TICKET_ID_FORMAT,
+    };
+  });
+
+  app.put('/', { preHandler: [app.authenticate, app.requireManager] }, async (request) => {
+    const parsed = z
+      .object({ settings: z.record(z.string(), z.string()) })
+      .safeParse(request.body);
+    if (!parsed.success) throw badRequest('Payload settings tidak valid');
+
+    if (parsed.data.settings.ticket_id_format) {
+      const errs = validateFormat(parsed.data.settings.ticket_id_format);
+      if (errs.length) throw badRequest(errs.join('; '));
+    }
+
+    for (const [key, value] of Object.entries(parsed.data.settings)) {
+      await setSetting(key, value);
+    }
+    await writeAudit(prisma, {
+      userId: request.user.sub,
+      userName: request.user.name,
+      action: 'SETTINGS_UPDATED',
+      metadata: { keys: Object.keys(parsed.data.settings) },
+    });
+    const settings = await getAllSettings();
+    return { settings: { ...DEFAULT_SETTINGS, ...settings } };
+  });
+
+  app.put('/sla', { preHandler: [app.authenticate, app.requireManager] }, async (request) => {
+    const parsed = z
+      .object({
+        P1: z.object({ mttaMinutes: z.number().positive(), targetMinutes: z.number().positive() }),
+        P2: z.object({ mttaMinutes: z.number().positive(), targetMinutes: z.number().positive() }),
+        P3: z.object({ mttaMinutes: z.number().positive(), targetMinutes: z.number().positive() }),
+        P4: z.object({ mttaMinutes: z.number().positive(), targetMinutes: z.number().positive() }),
+      })
+      .safeParse(request.body);
+    if (!parsed.success) throw badRequest('Target SLA tidak valid');
+    await setSetting('sla_targets', JSON.stringify(parsed.data as SlaTargets));
+    await writeAudit(prisma, {
+      userId: request.user.sub,
+      userName: request.user.name,
+      action: 'SLA_TARGETS_UPDATED',
+      metadata: parsed.data,
+    });
+    return { slaTargets: await getSlaTargets() };
+  });
+
+  app.post('/ticket-id-preview', { preHandler: [app.authenticate, app.requireManager] }, async (request) => {
+    const parsed = z
+      .object({ format: z.string().min(1), category: z.enum(['INC', 'ISR', 'CRQ', 'ACT']).default('INC') })
+      .safeParse(request.body);
+    if (!parsed.success) throw badRequest('Format tidak valid');
+    const errors = validateFormat(parsed.data.format);
+    const preview = renderTicketId(parsed.data.format, {
+      category: parsed.data.category,
+      date: new Date(),
+      seq: 1,
+    });
+    return { preview, errors, valid: errors.length === 0 };
+  });
+}

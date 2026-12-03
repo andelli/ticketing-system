@@ -1,0 +1,223 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ENGINEER
+  MANAGER
+}
+
+enum Category {
+  INC
+  ISR
+  CRQ
+  ACT
+}
+
+enum Priority {
+  P1
+  P2
+  P3
+  P4
+}
+
+enum TicketStatus {
+  OPEN
+  IN_PROGRESS
+  PENDING
+  RESOLVED
+  CLOSED
+  REOPENED
+}
+
+enum ApprovalStatus {
+  NOT_REQUIRED
+  PENDING_APPROVAL
+  APPROVED
+  REJECTED
+}
+
+enum Channel {
+  WEB
+  PUBLIC_PORTAL
+  EMERGENCY
+}
+
+model User {
+  id            String   @id @default(cuid())
+  name          String
+  email         String   @unique
+  passwordHash  String
+  role          Role
+  division      String?
+  active        Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  createdTickets  Ticket[]        @relation("CreatedTickets")
+  assignedTickets Ticket[]        @relation("AssignedTickets")
+  weightOverrides Ticket[]        @relation("WeightOverride")
+  worklogs        Worklog[]
+  auditLogs       AuditLog[]
+  pendingLogs     PendingLog[]
+  uploads         Attachment[]
+}
+
+model Setting {
+  key       String   @id
+  value     String
+  updatedAt DateTime @updatedAt
+}
+
+model TicketSequence {
+  id     String @id
+  prefix String
+  period String
+  value  Int    @default(0)
+
+  @@unique([prefix, period])
+  @@map("TicketSequence")
+}
+
+model Ticket {
+  id                 String         @id @default(cuid())
+  ticketId           String         @unique
+  category           Category
+  priority           Priority
+  title              String
+  description        String
+  status             TicketStatus   @default(OPEN)
+  approvalStatus     ApprovalStatus @default(NOT_REQUIRED)
+  channel            Channel        @default(WEB)
+  requesterName      String
+  requesterDivision  String?
+  requesterEmail     String?
+  isExternalRequest  Boolean        @default(false)
+
+  createdById String?
+  createdBy   User?   @relation("CreatedTickets", fields: [createdById], references: [id])
+
+  assignedToId String?
+  assignedTo   User?   @relation("AssignedTickets", fields: [assignedToId], references: [id])
+
+  helpdeskTicketId String?
+  customerServiceId String?
+  circuitId         String?
+  ipPrefix          String?
+
+  complexityWeight     Int     @default(3)
+  finalWeight          Int?
+  weightOverriddenById String?
+  weightOverriddenBy   User?   @relation("WeightOverride", fields: [weightOverriddenById], references: [id])
+  weightOverrideReason String?
+
+  rcaSummary        String?
+  actionTaken       String?
+  rootCauseCategory String?
+
+  slaMttaSeconds   Int
+  slaTargetSeconds Int
+
+  mttaStartedAt  DateTime  @default(now())
+  acknowledgedAt DateTime?
+  mttaSeconds    Int?
+  resolvedAt     DateTime?
+  closedAt       DateTime?
+  autoCloseAt    DateTime?
+
+  activeWorkSeconds Int       @default(0)
+  workStartedAt     DateTime?
+  pendingSeconds    Int       @default(0)
+  pendingStartedAt  DateTime?
+
+  reopenCount      Int       @default(0)
+  hasReopenPenalty Boolean   @default(false)
+  lastReopenedAt   DateTime?
+
+  lastActivityAt DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  worklogs    Worklog[]
+  attachments Attachment[]
+  pendingLogs PendingLog[]
+  auditLogs   AuditLog[]
+  @@index([category, status])
+  @@index([assignedToId])
+  @@index([status])
+  @@index([priority])
+  @@index([createdAt])
+}
+
+model Worklog {
+  id             String   @id @default(cuid())
+  ticketId       String
+  ticket         Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId         String?
+  user           User?    @relation(fields: [userId], references: [id])
+  authorName     String
+  body           String
+  isInternal     Boolean  @default(true)
+  isPublicUpdate Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  attachments Attachment[]
+
+  @@index([ticketId, createdAt])
+}
+
+model Attachment {
+  id           String   @id @default(cuid())
+  ticketId     String?
+  ticket       Ticket?  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  worklogId    String?
+  worklog      Worklog? @relation(fields: [worklogId], references: [id], onDelete: Cascade)
+  uploadedById String?
+  uploadedBy   User?    @relation(fields: [uploadedById], references: [id])
+  filename     String
+  storedName   String
+  mimeType     String
+  size         Int
+  url          String
+  createdAt    DateTime @default(now())
+
+  @@index([ticketId])
+  @@index([worklogId])
+}
+
+model PendingLog {
+  id              String    @id @default(cuid())
+  ticketId        String
+  ticket          Ticket    @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  reason          String
+  createdById     String?
+  createdBy       User?     @relation(fields: [createdById], references: [id])
+  startedAt       DateTime  @default(now())
+  endedAt         DateTime?
+  durationSeconds Int?
+
+  @@index([ticketId])
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  ticketId  String?
+  ticket    Ticket?  @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId    String?
+  user      User?    @relation(fields: [userId], references: [id])
+  userName  String
+  action    String
+  field     String?
+  oldValue  String?
+  newValue  String?
+  metadata  Json?
+  createdAt DateTime @default(now())
+
+  @@index([ticketId, createdAt])
+}
+

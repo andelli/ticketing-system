@@ -1,0 +1,12 @@
+node_modules
+dist
+build
+.git
+.env
+.env.*
+!.env.example
+uploads
+**/uploads
+*.log
+frontend/dist
+.DS_Store

@@ -1,0 +1,283 @@
+import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Check,
+  Hash,
+  Loader2,
+  Save,
+  Settings2,
+  Timer,
+  Users,
+  Webhook,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
+import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { api } from '@/lib/api';
+import { UsersPanel } from '@/components/settings/UsersPanel';
+import type { Category, Priority, SettingsResponse, SlaTarget } from '@/lib/types';
+
+const TOKENS = ['{CAT}', '{YYYY}', '{YY}', '{MM}', '{DD}', '{SEQ:4}'];
+
+function previewId(format: string, category: Category) {
+  const d = new Date();
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return format.replace(/\{(CAT|YYYY|YY|MM|DD|SEQ)(?::(\d+))?\}/g, (_m, token: string, width?: string) => {
+    switch (token) {
+      case 'CAT':
+        return category;
+      case 'YYYY':
+        return String(d.getFullYear());
+      case 'YY':
+        return String(d.getFullYear()).slice(-2);
+      case 'MM':
+        return pad(d.getMonth() + 1);
+      case 'DD':
+        return pad(d.getDate());
+      case 'SEQ':
+        return '1'.padStart(width ? Number(width) : 1, '0');
+      default:
+        return _m;
+    }
+  });
+}
+
+const PRIORITIES: Priority[] = ['P1', 'P2', 'P3', 'P4'];
+
+export function SettingsPage() {
+  const queryClient = useQueryClient();
+  const [format, setFormat] = useState('NOC-{CAT}-{YYYY}{MM}-{SEQ:4}');
+  const [previewCat, setPreviewCat] = useState<Category>('INC');
+  const [savingFormat, setSavingFormat] = useState(false);
+  const [sla, setSla] = useState<Record<Priority, SlaTarget> | null>(null);
+  const [savingSla, setSavingSla] = useState(false);
+  const [webhook, setWebhook] = useState('');
+  const [savingWebhook, setSavingWebhook] = useState(false);
+
+  const { data, isLoading } = useQuery({
+    queryKey: ['settings'],
+    queryFn: () => api.get<SettingsResponse>('/api/settings'),
+  });
+
+  useEffect(() => {
+    if (data) {
+      setFormat(data.settings.ticket_id_format || data.defaultTicketIdFormat);
+      setSla(data.slaTargets);
+      setWebhook(data.settings.webhook_url || '');
+    }
+  }, [data]);
+
+  const formatErrors: string[] = [];
+  if (!format.includes('{CAT}')) formatErrors.push('Format wajib mengandung {CAT}');
+  if (!format.includes('{SEQ')) formatErrors.push('Format wajib mengandung {SEQ:N}');
+  const tokensValid = (format.match(/\{[^}]*\}/g) || []).every((t) => /^\{(CAT|YYYY|YY|MM|DD|SEQ(:\d+)?)\}$/.test(t));
+  if (!tokensValid) formatErrors.push('Terdapat token tidak dikenal');
+
+  const saveFormat = async () => {
+    if (formatErrors.length) {
+      toast.error(formatErrors[0]);
+      return;
+    }
+    setSavingFormat(true);
+    try {
+      await api.put('/api/settings', { settings: { ticket_id_format: format } });
+      toast.success('Format Ticket ID disimpan');
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan format');
+    } finally {
+      setSavingFormat(false);
+    }
+  };
+
+  const saveSla = async () => {
+    if (!sla) return;
+    setSavingSla(true);
+    try {
+      await api.put('/api/settings/sla', sla);
+      toast.success('Target SLA diperbarui');
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan SLA');
+    } finally {
+      setSavingSla(false);
+    }
+  };
+
+  const saveWebhook = async () => {
+    setSavingWebhook(true);
+    try {
+      await api.put('/api/settings', { settings: { webhook_url: webhook.trim() } });
+      toast.success('Webhook disimpan');
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan webhook');
+    } finally {
+      setSavingWebhook(false);
+    }
+  };
+
+  if (isLoading) {
+    return (
+      <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat settings…
+      </div>
+    );
+  }
+
+  return (
+    <div className="h-full overflow-y-auto scrollbar-thin">
+      <div className="mx-auto max-w-5xl space-y-4 p-4">
+        <div>
+          <h1 className="flex items-center gap-2 text-base font-semibold">
+            <Settings2 className="h-4 w-4 text-primary" /> System Settings
+          </h1>
+          <p className="text-[11px] text-muted-foreground">Konfigurasi format tiket, target SLA, registry device, dan webhook alert.</p>
+        </div>
+
+        <Tabs defaultValue="format">
+          <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+            <TabsTrigger value="format"><Hash className="mr-1 h-3 w-3" /> Ticket ID</TabsTrigger>
+            <TabsTrigger value="sla"><Timer className="mr-1 h-3 w-3" /> SLA Targets</TabsTrigger>
+            <TabsTrigger value="users"><Users className="mr-1 h-3 w-3" /> Users &amp; Role</TabsTrigger>
+            <TabsTrigger value="webhook"><Webhook className="mr-1 h-3 w-3" /> Webhook</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="format">
+            <Card>
+              <CardHeader>
+                <CardTitle>Custom Ticket ID Format</CardTitle>
+                <CardDescription>Gunakan token dinamis. Counter SEQ dijamin atomic &amp; collision-free di PostgreSQL.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid gap-1.5">
+                  <Label>Format Pattern</Label>
+                  <Input className="font-mono" value={format} onChange={(e) => setFormat(e.target.value)} />
+                </div>
+                <div className="flex flex-wrap gap-1">
+                  {TOKENS.map((t) => (
+                    <button
+                      key={t}
+                      onClick={() => setFormat((f) => f + t)}
+                      className="rounded border border-border bg-background px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground hover:text-foreground"
+                    >
+                      {t}
+                    </button>
+                  ))}
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Live Preview</Label>
+                  <div className="flex items-center gap-2">
+                    <Select value={previewCat} onValueChange={(v) => setPreviewCat(v as Category)}>
+                      <SelectTrigger className="h-11 w-[110px] text-sm"><SelectValue /></SelectTrigger>
+                      <SelectContent>
+                        {(['INC', 'ISR', 'CRQ', 'ACT'] as Category[]).map((c) => (
+                          <SelectItem key={c} value={c}>{c}</SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                    <code className="flex-1 rounded border border-border bg-background px-3 py-2 font-mono text-sm text-primary">
+                      {formatErrors.length ? previewId(data?.defaultTicketIdFormat || 'NOC-{CAT}-{YYYY}{MM}-{SEQ:4}', previewCat) : previewId(format, previewCat)}
+                    </code>
+                  </div>
+                  {formatErrors.length > 0 && <p className="text-[11px] text-red-600 dark:text-red-400">{formatErrors.join(' · ')}</p>}
+                </div>
+                <div className="flex justify-end">
+                  <Button size="sm" onClick={() => void saveFormat()} disabled={savingFormat}>
+                    {savingFormat ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Simpan Format
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="sla">
+            <Card>
+              <CardHeader>
+                <CardTitle>Target SLA per Prioritas</CardTitle>
+                <CardDescription>MTTA = waktu acknowledge pertama · Target = active MTTR (exclude pending).</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-2">
+                {sla && (
+                  <>
+                    <div className="grid grid-cols-[80px_1fr_1fr] gap-2 text-[10px] uppercase tracking-wide text-muted-foreground">
+                      <span>Priority</span>
+                      <span>MTTA (menit)</span>
+                      <span>Target MTTR (menit)</span>
+                    </div>
+                    {PRIORITIES.map((p) => (
+                      <div key={p} className="grid grid-cols-[80px_1fr_1fr] items-center gap-2">
+                        <Badge variant={p === 'P1' ? 'destructive' : p === 'P2' ? 'warning' : p === 'P3' ? 'info' : 'muted'} className="w-fit font-mono">
+                          {p}
+                        </Badge>
+                        <Input
+                          type="number"
+                          value={sla[p].mttaMinutes}
+                          onChange={(e) => setSla({ ...sla, [p]: { ...sla[p], mttaMinutes: Number(e.target.value) } })}
+                          className="h-11 text-sm"
+                        />
+                        <Input
+                          type="number"
+                          value={sla[p].targetMinutes}
+                          onChange={(e) => setSla({ ...sla, [p]: { ...sla[p], targetMinutes: Number(e.target.value) } })}
+                          className="h-11 text-sm"
+                        />
+                      </div>
+                    ))}
+                    <div className="flex justify-end pt-2">
+                      <Button size="sm" onClick={() => void saveSla()} disabled={savingSla}>
+                        {savingSla ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Simpan SLA
+                      </Button>
+                    </div>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="webhook">
+            <Card>
+              <CardHeader>
+                <CardTitle>Webhook Alerts (Telegram / Slack)</CardTitle>
+                <CardDescription>
+                  Payload JSON dikirim pada: pembuatan P1/P2, ISR eksternal, dan peringatan SLA 15 menit.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid gap-1.5">
+                  <Label>Webhook URL</Label>
+                  <Input
+                    className="font-mono"
+                    value={webhook}
+                    onChange={(e) => setWebhook(e.target.value)}
+                    placeholder="https://api.telegram.org/bot<token>/sendMessage?chat_id=..."
+                  />
+                </div>
+                <div className="flex flex-wrap gap-1 text-[10px] text-muted-foreground">
+                  <Badge variant="outline">ticket.created.p1p2</Badge>
+                  <Badge variant="outline">ticket.created.external_isr</Badge>
+                  <Badge variant="outline">sla.breach_warning</Badge>
+                  <Badge variant="outline">ticket.reopened</Badge>
+                </div>
+                <div className="flex justify-end">
+                  <Button size="sm" onClick={() => void saveWebhook()} disabled={savingWebhook}>
+                    {savingWebhook ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Simpan Webhook
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="users">
+            <UsersPanel />
+          </TabsContent>
+        </Tabs>
+      </div>
+    </div>
+  );
+}
