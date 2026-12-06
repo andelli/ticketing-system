@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BarChart as TremorBarChart,
@@ -9,6 +9,7 @@ import {
   ProgressBar,
   Text,
   Title,
+  type Color,
 } from '@tremor/react';
 import {
   Activity,
@@ -45,6 +46,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { CategoryBadge, PriorityBadge } from '@/components/ticket-badges';
 import { api, downloadFile } from '@/lib/api';
+import { useCategories } from '@/hooks/useCategories';
 import { cn, daysAgoISO, formatMinutes, todayISO } from '@/lib/utils';
 import type { DashboardData, EngineerKpi, KpiResult, PaginatedTickets, Ticket } from '@/lib/types';
 
@@ -92,6 +94,8 @@ export function DashboardPage() {
   const [to, setTo] = useState(todayISO());
   const [vizTab, setVizTab] = useState<'ringkasan' | 'analitik'>('ringkasan');
   const [overrideFor, setOverrideFor] = useState<EngineerKpi | null>(null);
+  const { data: categoryData } = useCategories();
+  const categoryMap = new Map((categoryData?.categories ?? []).map((c) => [c.code, c]));
 
   const { data: dash, isLoading: dashLoading } = useQuery({
     queryKey: ['dashboard'],
@@ -105,20 +109,12 @@ export function DashboardPage() {
     queryFn: () => api.get<KpiResult>(`/api/kpi?${kpiQuery}`),
   });
 
-  const heatmap = useMemo(() => {
-    const days = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
-    const lookup = new Map<string, number>();
-    for (const c of dash?.heatmap ?? []) lookup.set(`${c.day}-${c.hour}`, c.count);
-    const max = Math.max(1, ...(dash?.heatmap ?? []).map((c) => c.count));
-    return { days, lookup, max };
-  }, [dash]);
-
   const exportKpi = async (format: 'xlsx' | 'csv') => {
     try {
       await downloadFile(`/api/kpi/export?${kpiQuery}&format=${format}`, `staff_kpi.${format}`);
-      toast.success(`Laporan KPI ${format.toUpperCase()} diunduh`);
+      toast.success(`KPI ${format.toUpperCase()} report downloaded`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Export gagal');
+      toast.error(err instanceof Error ? err.message : 'Export failed');
     }
   };
 
@@ -133,15 +129,15 @@ export function DashboardPage() {
               <Gauge className="h-4 w-4 text-primary" /> Manager Command Center
             </h1>
             <p className="text-[11px] text-muted-foreground">
-              KPI tim IP Core · real-time queue &amp; SLA health · periode {from} → {to}
+              IP Core KPI · real-time queue &amp; SLA health · period {from} → {to}
             </p>
           </div>
           <div className="ml-auto flex flex-wrap items-center gap-2">
             <div className="flex items-center gap-1 rounded-md border border-border bg-background p-1">
               {[
-                { label: '7H', days: 7 },
-                { label: '30H', days: 30 },
-                { label: '90H', days: 90 },
+                { label: '7D', days: 7 },
+                { label: '30D', days: 30 },
+                { label: '90D', days: 90 },
               ].map((p) => (
                 <button
                   key={p.label}
@@ -162,19 +158,19 @@ export function DashboardPage() {
                 onClick={() => setVizTab('ringkasan')}
                 className={cn('rounded px-2 py-1', vizTab === 'ringkasan' ? 'bg-card text-foreground shadow-subtle' : 'text-muted-foreground hover:text-foreground')}
               >
-                Ringkasan
+                Summary
               </button>
               <button
                 onClick={() => setVizTab('analitik')}
                 className={cn('rounded px-2 py-1', vizTab === 'analitik' ? 'bg-card text-foreground shadow-subtle' : 'text-muted-foreground hover:text-foreground')}
               >
-                Analitik
+                Analytics
               </button>
             </div>
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <Button size="sm">
-                  <Download className="h-3.5 w-3.5" /> Export Laporan KPI
+                  <Download className="h-3.5 w-3.5" /> Export KPI Report
                 </Button>
               </DropdownMenuTrigger>
               <DropdownMenuContent align="end">
@@ -187,7 +183,7 @@ export function DashboardPage() {
 
         {dashLoading || !m ? (
           <div className="flex items-center justify-center py-10 text-xs text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat metrik…
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading metrics…
           </div>
         ) : (
           <>
@@ -197,7 +193,7 @@ export function DashboardPage() {
                 value={String(m.activeP1P2)}
                 icon={AlertTriangle}
                 tone="rose"
-                hint={`${m.activeTotal} tiket aktif total`}
+                hint={`${m.activeTotal} total active tickets`}
                 delta={`${dash.statusCounts.IN_PROGRESS} in progress`}
                 deltaType="unchanged"
               />
@@ -206,8 +202,8 @@ export function DashboardPage() {
                 value={`${m.teamSlaCompliance}%`}
                 icon={ShieldCheck}
                 tone="emerald"
-                hint={`${m.closedLast30Days} tiket closed (30h)`}
-                delta={m.teamSlaCompliance >= 90 ? 'sehat' : 'perhatian'}
+                hint={`${m.closedLast30Days} tickets closed (30d)`}
+                delta={m.teamSlaCompliance >= 90 ? 'healthy' : 'attention'}
                 deltaType={m.teamSlaCompliance >= 90 ? 'increase' : 'decrease'}
               />
               <MetricCard
@@ -224,8 +220,8 @@ export function DashboardPage() {
                 value={String(m.approachingBreach)}
                 icon={Activity}
                 tone="amber"
-                hint={`${m.breached} sudah breach`}
-                delta="< 30 menit"
+                hint={`${m.breached} breached`}
+                delta="< 30 minutes"
                 deltaType={m.approachingBreach > 0 ? 'moderateIncrease' : 'decrease'}
               />
             </div>
@@ -234,8 +230,8 @@ export function DashboardPage() {
             <>
             <div className="grid gap-3 lg:grid-cols-2">
               <TremorCard className="border-border bg-card !p-4">
-                <Title className="text-sm text-foreground">Insiden per Root Cause</Title>
-                <Text className="text-[11px] text-muted-foreground">Distribusi kategori akar masalah</Text>
+                <Title className="text-sm text-foreground">Incidents by Root Cause</Title>
+                <Text className="text-[11px] text-muted-foreground">Root-cause category distribution</Text>
                 <TremorBarChart
                   className="mt-3 h-56"
                   data={dash.rootCause}
@@ -243,27 +239,27 @@ export function DashboardPage() {
                   categories={['value']}
                   colors={['blue']}
                   showLegend={false}
-                  valueFormatter={(v: number) => `${v} tiket`}
+                  valueFormatter={(v: number) => `${v} tickets`}
                   yAxisWidth={28}
                 />
               </TremorCard>
 
               <TremorCard className="border-border bg-card !p-4">
-                <Title className="text-sm text-foreground">Kategori Aktif</Title>
-                <Text className="text-[11px] text-muted-foreground">Distribusi tiket aktif per kategori</Text>
+                <Title className="text-sm text-foreground">Active Categories</Title>
+                <Text className="text-[11px] text-muted-foreground">Active tickets by category</Text>
                 <div className="mt-2 flex items-center gap-4">
                   <DonutChart
                     className="h-52 w-52"
                     data={dash.byCategory}
                     category="value"
                     index="name"
-                    colors={['blue', 'rose', 'emerald', 'amber']}
-                    valueFormatter={(v: number) => `${v} tiket`}
+                    colors={dash.byCategory.map((c) => categoryMap.get(c.name)?.color ?? 'blue') as Color[]}
+                    valueFormatter={(v: number) => `${v} tickets`}
                   />
                   <div className="flex-1 space-y-1">
                     {dash.byCategory.map((c) => (
                       <div key={c.name} className="flex items-center justify-between gap-2 text-[11px]">
-                        <span className="truncate font-mono text-muted-foreground">{c.name}</span>
+                        <span className="truncate font-mono text-muted-foreground">{categoryMap.get(c.name)?.name ?? c.name}</span>
                         <span className="font-mono text-foreground">{c.value}</span>
                       </div>
                     ))}
@@ -272,50 +268,6 @@ export function DashboardPage() {
               </TremorCard>
             </div>
 
-            <TremorCard className="border-border bg-card !p-4">
-              <div className="flex items-center justify-between">
-                <div>
-                  <Title className="text-sm text-foreground">Shift Workload Heatmap</Title>
-                  <Text className="text-[11px] text-muted-foreground">Volume tiket 7 hari × 24 jam — evaluasi staffing shift</Text>
-                </div>
-                <div className="flex items-center gap-1 text-[10px] text-muted-foreground">
-                  Low
-                  {[0.1, 0.3, 0.55, 0.8, 1].map((a) => (
-                    <span key={a} className="h-3 w-3 rounded-sm" style={{ background: `rgba(59,130,246,${a})` }} />
-                  ))}
-                  High
-                </div>
-              </div>
-              <div className="mt-3 overflow-x-auto">
-                <div className="min-w-[640px]">
-                  <div className="mb-1 grid grid-cols-[32px_repeat(24,minmax(0,1fr))] gap-0.5">
-                    <span />
-                    {Array.from({ length: 24 }).map((_, h) => (
-                      <span key={h} className="text-center font-mono text-[8px] text-muted-foreground">
-                        {h % 3 === 0 ? String(h).padStart(2, '0') : ''}
-                      </span>
-                    ))}
-                  </div>
-                  {heatmap.days.map((day) => (
-                    <div key={day} className="mb-0.5 grid grid-cols-[32px_repeat(24,minmax(0,1fr))] items-center gap-0.5">
-                      <span className="text-[10px] text-muted-foreground">{day}</span>
-                      {Array.from({ length: 24 }).map((_, h) => {
-                        const count = heatmap.lookup.get(`${day}-${h}`) ?? 0;
-                        const alpha = count === 0 ? 0.05 : Math.min(1, 0.12 + (count / heatmap.max) * 0.85);
-                        return (
-                          <div
-                            key={h}
-                            title={`${day} ${String(h).padStart(2, '0')}:00 — ${count} tiket`}
-                            className="h-4 rounded-sm transition-transform hover:scale-110"
-                            style={{ background: `rgba(59,130,246,${alpha})` }}
-                          />
-                        );
-                      })}
-                    </div>
-                  ))}
-                </div>
-              </div>
-            </TremorCard>
             </>
             )}
 
@@ -332,7 +284,7 @@ export function DashboardPage() {
 
                 {kpiLoading || !kpi ? (
                   <div className="flex items-center justify-center py-10 text-xs text-muted-foreground">
-                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Menghitung KPI…
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Calculating KPI…
                   </div>
                 ) : (
                   <div className="mt-3 overflow-x-auto">
@@ -376,7 +328,7 @@ export function DashboardPage() {
                             <td className="px-2 py-2 text-right font-mono">{e.firstTimeFixRate}%</td>
                             <td className="px-2 py-2 text-right font-mono">{e.rcaCompliance}%</td>
                             <td className="py-2 pl-2 text-right">
-                              <Button size="xs" variant="ghost" onClick={() => setOverrideFor(e)} title="Override bobot tiket">
+                              <Button size="xs" variant="ghost" onClick={() => setOverrideFor(e)} title="Override ticket weight">
                                 <Scale className="h-3 w-3" />
                               </Button>
                             </td>
@@ -403,9 +355,9 @@ export function DashboardPage() {
 
               <TremorCard className="border-border bg-card !p-4">
                 <Title className="flex items-center gap-1.5 text-sm text-foreground">
-                  <Layers className="h-3.5 w-3.5" /> Prioritas Aktif
+                  <Layers className="h-3.5 w-3.5" /> Active Priorities
                 </Title>
-                <Text className="text-[11px] text-muted-foreground">Tiket aktif dengan prioritas tertinggi</Text>
+                <Text className="text-[11px] text-muted-foreground">Active tickets with the highest priority</Text>
                 <div className="mt-2 space-y-1.5">
                   {(dash.recentActive ?? []).slice(0, 6).map((t) => (
                     <button
@@ -422,7 +374,7 @@ export function DashboardPage() {
                     </button>
                   ))}
                   {(dash.recentActive ?? []).length === 0 && (
-                    <div className="py-6 text-center text-[11px] text-muted-foreground">Tidak ada tiket aktif.</div>
+                    <div className="py-6 text-center text-[11px] text-muted-foreground">No active tickets.</div>
                   )}
                 </div>
               </TremorCard>
@@ -433,7 +385,7 @@ export function DashboardPage() {
             <>
             <div className="grid gap-3 sm:grid-cols-3">
               <TremorCard className="border-border bg-card !p-4">
-                <Text className="text-[10px] uppercase tracking-wide text-muted-foreground">Distribusi Kategori Aktif</Text>
+                <Text className="text-[10px] uppercase tracking-wide text-muted-foreground">Active Category Distribution</Text>
                 <div className="mt-2 space-y-2">
                   {dash.byCategory.map((c) => (
                     <div key={c.name}>
@@ -447,7 +399,7 @@ export function DashboardPage() {
                 </div>
               </TremorCard>
               <TremorCard className="border-border bg-card !p-4">
-                <Text className="text-[10px] uppercase tracking-wide text-muted-foreground">Prioritas Aktif</Text>
+                <Text className="text-[10px] uppercase tracking-wide text-muted-foreground">Active Priorities</Text>
                 <div className="mt-2 space-y-2">
                   {dash.byPriority.map((p) => (
                     <div key={p.name}>
@@ -471,7 +423,7 @@ export function DashboardPage() {
                   ))}
                 </div>
                 <div className="mt-3 flex items-center gap-1 text-[10px] text-muted-foreground">
-                  <TrendingUp className="h-3 w-3" /> {m.closedLast30Days} tiket closed dalam 30 hari
+                  <TrendingUp className="h-3 w-3" /> {m.closedLast30Days} tickets closed in the last 30 days
                 </div>
               </TremorCard>
             </div>
@@ -512,13 +464,13 @@ function KpiOverrideDialog({
     const weight = Number(weights[ticket.id] ?? ticket.effectiveWeight);
     setBusy(ticket.id);
     try {
-      await api.post(`/api/tickets/${ticket.id}/weight`, { weight, reason: 'Override dari KPI dashboard' });
-      toast.success(`Bobot ${ticket.ticketId} → ${weight}`);
+      await api.post(`/api/tickets/${ticket.id}/weight`, { weight, reason: 'Override from KPI dashboard' });
+      toast.success(`Weight ${ticket.ticketId} → ${weight}`);
       queryClient.invalidateQueries({ queryKey: ['kpi'] });
       queryClient.invalidateQueries({ queryKey: ['kpi-override-tickets'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal override bobot');
+      toast.error(err instanceof Error ? err.message : 'Failed to override weight');
     } finally {
       setBusy(null);
     }
@@ -529,14 +481,14 @@ function KpiOverrideDialog({
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Scale className="h-4 w-4 text-violet-600 dark:text-violet-400" /> Override Bobot — {engineer.engineerName}
+            <Scale className="h-4 w-4 text-violet-600 dark:text-violet-400" /> Override Weight — {engineer.engineerName}
           </DialogTitle>
-          <DialogDescription>Koreksi bobot tiket CLOSED untuk perhitungan KPI yang adil.</DialogDescription>
+          <DialogDescription>Adjust CLOSED ticket weights for fair KPI calculation.</DialogDescription>
         </DialogHeader>
 
         {isLoading ? (
           <div className="flex items-center justify-center py-8 text-xs text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat tiket…
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading tickets…
           </div>
         ) : (
           <div className="max-h-[420px] space-y-1.5 overflow-y-auto scrollbar-thin pr-1">
@@ -556,18 +508,18 @@ function KpiOverrideDialog({
                   </SelectContent>
                 </Select>
                 <Button size="xs" disabled={busy === t.id} onClick={() => void save(t)}>
-                  {busy === t.id ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Simpan'}
+                  {busy === t.id ? <Loader2 className="h-3 w-3 animate-spin" /> : 'Save'}
                 </Button>
               </div>
             ))}
             {(data?.items ?? []).length === 0 && (
-              <div className="py-6 text-center text-xs text-muted-foreground">Belum ada tiket CLOSED pada periode ini.</div>
+              <div className="py-6 text-center text-xs text-muted-foreground">No CLOSED tickets in this period.</div>
             )}
           </div>
         )}
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Tutup</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Close</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

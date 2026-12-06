@@ -5,11 +5,11 @@ import {
   ChevronDown,
   Command as CommandIcon,
   Inbox,
+  LayoutDashboard,
   LayoutGrid,
   LogOut,
   Menu,
   Moon,
-  Plus,
   Settings,
   Sun,
   Ticket as TicketIcon,
@@ -25,7 +25,6 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
-import { Badge } from '@/components/ui/badge';
 import { CommandPalette } from '@/components/CommandPalette';
 import { EmergencyDialog } from '@/components/EmergencyDialog';
 import { useAuth } from '@/lib/auth';
@@ -33,22 +32,31 @@ import { useRealtime } from '@/hooks/useRealtime';
 import { useTheme } from '@/lib/theme';
 import { cn } from '@/lib/utils';
 
-function currentShift() {
-  const h = new Date().getHours();
-  if (h >= 8 && h < 16) return { label: 'Pagi', time: '08:00–16:00', tone: 'success' as const };
-  if (h >= 16) return { label: 'Sore', time: '16:00–00:00', tone: 'warning' as const };
-  return { label: 'Malam', time: '00:00–08:00', tone: 'info' as const };
-}
-
 const navMain = [
+  { to: '/overview', label: 'Dashboard', icon: LayoutDashboard },
   { to: '/workspace', label: 'Workspace', icon: Inbox },
-  { to: '/tickets', label: 'Semua Tiket', icon: TicketIcon },
+  { to: '/tickets', label: 'Ticket Archive', icon: TicketIcon },
 ];
 
 const navManager = [
   { to: '/dashboard', label: 'Command Center', icon: BarChart3 },
-  { to: '/settings', label: 'Pengaturan', icon: Settings },
+  { to: '/settings', label: 'Settings', icon: Settings },
 ];
+
+function useClock() {
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 10_000);
+    return () => clearInterval(id);
+  }, []);
+  return now;
+}
+
+function headerClock(now: Date) {
+  const date = now.toLocaleDateString('en-US', { weekday: 'short', day: '2-digit', month: 'short' });
+  const time = now.toLocaleTimeString('en-US', { hour: '2-digit', minute: '2-digit', hour12: false });
+  return `${date} · ${time}`;
+}
 
 function NavSection({ items, onNavigate }: { items: typeof navMain; onNavigate?: () => void }) {
   return (
@@ -96,7 +104,7 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
-  const shift = currentShift();
+  const now = useClock();
 
   useRealtime(true);
 
@@ -123,16 +131,11 @@ export function AppShell() {
         <div className="flex h-16 items-center border-b border-border px-4">
           <Brand />
         </div>
-        <div className="p-3">
-          <Button className="w-full justify-start" onClick={() => go('/workspace?new=1')}>
-            <Plus className="h-4 w-4" /> Buat Tiket Baru
-          </Button>
-        </div>
-        <nav className="flex flex-1 flex-col gap-5 px-2 pt-1">
+        <nav className="flex flex-1 flex-col gap-5 px-2 pt-3">
           <NavSection items={navMain} />
           {user?.role === 'MANAGER' && (
             <div>
-              <div className="px-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">Manajemen</div>
+              <div className="px-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">Management</div>
               <NavSection items={navManager} />
             </div>
           )}
@@ -147,20 +150,15 @@ export function AppShell() {
           <aside className="absolute left-0 top-0 flex h-full w-72 max-w-[85vw] flex-col border-r border-border bg-card shadow-large">
             <div className="flex h-16 items-center justify-between border-b border-border px-4">
               <Brand />
-              <Button variant="ghost" size="icon" onClick={() => setMobileOpen(false)} aria-label="Tutup menu">
+              <Button variant="ghost" size="icon" onClick={() => setMobileOpen(false)} aria-label="Close menu">
                 <X className="h-5 w-5" />
               </Button>
             </div>
-            <div className="p-3">
-              <Button className="w-full justify-start" onClick={() => go('/workspace?new=1')}>
-                <Plus className="h-4 w-4" /> Buat Tiket Baru
-              </Button>
-            </div>
-            <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-2 pt-1 scrollbar-thin">
+            <nav className="flex flex-1 flex-col gap-5 overflow-y-auto px-2 pt-3 scrollbar-thin">
               <NavSection items={navMain} onNavigate={() => setMobileOpen(false)} />
               {user?.role === 'MANAGER' && (
                 <div>
-                  <div className="px-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">Manajemen</div>
+                  <div className="px-3 pb-1.5 text-[10px] uppercase tracking-wider text-muted-foreground">Management</div>
                   <NavSection items={navManager} onNavigate={() => setMobileOpen(false)} />
                 </div>
               )}
@@ -184,7 +182,7 @@ export function AppShell() {
                   navigate('/');
                 }}
               >
-                <LogOut className="h-4 w-4" /> Keluar
+                <LogOut className="h-4 w-4" /> Sign out
               </Button>
             </div>
           </aside>
@@ -198,7 +196,7 @@ export function AppShell() {
             size="icon"
             className="md:hidden"
             onClick={() => setMobileOpen(true)}
-            aria-label="Buka menu"
+            aria-label="Open menu"
           >
             <Menu className="h-5 w-5" />
           </Button>
@@ -208,17 +206,17 @@ export function AppShell() {
             className="group flex h-11 min-w-0 flex-1 items-center gap-2 rounded-md border border-border bg-background px-3 text-sm text-muted-foreground transition-colors hover:border-muted-foreground/40 md:max-w-md"
           >
             <CommandIcon className="h-4 w-4 shrink-0" />
-            <span className="truncate">Cari tiket, Ticket ID, Service ID…</span>
+            <span className="truncate">Search tickets, Ticket ID, Service ID, Work Order…</span>
             <kbd className="ml-auto hidden rounded border border-border bg-muted px-1.5 py-0.5 font-mono text-[10px] text-muted-foreground lg:inline">
               ⌘K
             </kbd>
           </button>
 
           <div className="ml-auto flex shrink-0 items-center gap-1 sm:gap-2">
-            <Badge variant={shift.tone} className="hidden font-mono lg:inline-flex">
-              Shift {shift.label} · {shift.time}
-            </Badge>
-            <Button variant="ghost" size="icon" onClick={toggleTheme} title="Ganti tema" aria-label="Ganti tema">
+            <span className="hidden font-mono text-[11px] tabular-nums text-muted-foreground lg:inline">
+              {headerClock(now)}
+            </span>
+            <Button variant="ghost" size="icon" onClick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
             <Button
@@ -265,7 +263,7 @@ export function AppShell() {
                     navigate('/');
                   }}
                 >
-                  <LogOut className="h-4 w-4" /> Keluar
+                  <LogOut className="h-4 w-4" /> Sign out
                 </DropdownMenuItem>
               </DropdownMenuContent>
             </DropdownMenu>

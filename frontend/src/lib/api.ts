@@ -41,7 +41,7 @@ async function handle<T>(res: Response): Promise<T> {
   if (res.status === 204) return undefined as T;
   const contentType = res.headers.get('content-type') || '';
   if (!res.ok) {
-    let message = `Request gagal (${res.status})`;
+    let message = `Request failed (${res.status})`;
     let details: unknown;
     if (contentType.includes('application/json')) {
       try {
@@ -113,7 +113,7 @@ export async function downloadFile(path: string, fallbackName: string) {
     headers: token ? { Authorization: `Bearer ${token}` } : {},
   });
   if (!res.ok) {
-    let message = 'Unduhan gagal';
+    let message = 'Download failed';
     try {
       message = (await res.json()).error || message;
     } catch {

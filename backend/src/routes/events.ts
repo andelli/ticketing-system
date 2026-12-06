@@ -5,12 +5,12 @@ import { unauthorized } from '../lib/errors.js';
 export async function eventRoutes(app: FastifyInstance) {
   app.get('/events', async (request, reply) => {
     const token = (request.query as { token?: string }).token;
-    if (!token) throw unauthorized('Token dibutuhkan');
+    if (!token) throw unauthorized('Token is required');
     let payload: { sub: string; role: string };
     try {
       payload = app.jwt.verify(token) as { sub: string; role: string };
     } catch {
-      throw unauthorized('Token tidak valid');
+      throw unauthorized('Invalid token');
     }
 
     reply.hijack();

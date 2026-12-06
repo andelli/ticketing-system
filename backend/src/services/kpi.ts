@@ -36,11 +36,15 @@ export interface EngineerKpi {
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-function computeForTickets(engineer: User, tickets: Ticket[]): EngineerKpi {
+type KpiTicket = Ticket & { workers: { userId: string; user: { role: string } }[] };
+
+type KpiMetrics = Omit<EngineerKpi, 'engineerId' | 'engineerName' | 'engineerEmail' | 'division'>;
+
+function computeMetrics(tickets: KpiTicket[], shareOf: (ticket: KpiTicket) => number): KpiMetrics {
   const closed = tickets.filter((t) => t.status === 'CLOSED');
   const resolvedOrClosed = tickets.filter((t) => t.status === 'RESOLVED' || t.status === 'CLOSED');
 
-  const weightedPoints = closed.reduce((sum, t) => sum + (t.finalWeight ?? t.complexityWeight), 0);
+  const weightedPoints = closed.reduce((sum, t) => sum + shareOf(t), 0);
 
   const mttaTickets = tickets.filter((t) => typeof t.mttaSeconds === 'number');
   const avgMtta =
@@ -65,12 +69,8 @@ function computeForTickets(engineer: User, tickets: Ticket[]): EngineerKpi {
   const rcaCompliance = p1p2.length > 0 ? (rcaDone / p1p2.length) * 100 : 100;
 
   return {
-    engineerId: engineer.id,
-    engineerName: engineer.name,
-    engineerEmail: engineer.email,
-    division: engineer.division,
     ticketsClosed: closed.length,
-    weightedPoints,
+    weightedPoints: round2(weightedPoints),
     avgMttaMinutes: round2(avgMtta),
     avgMttrMinutes: round2(avgMttr),
     slaCompliance: round2(slaCompliance),
@@ -81,32 +81,20 @@ function computeForTickets(engineer: User, tickets: Ticket[]): EngineerKpi {
   };
 }
 
-function aggregate(rows: EngineerKpi[]): Omit<EngineerKpi, 'engineerId' | 'engineerName' | 'engineerEmail' | 'division'> {
-  const totalClosed = rows.reduce((s, r) => s + r.ticketsClosed, 0);
-  const totalWeighted = rows.reduce((s, r) => s + r.weightedPoints, 0);
-  const totalResolved = rows.reduce((s, r) => s + r.resolvedCount, 0);
-  const weightedAvg = (pick: (r: EngineerKpi) => number, denom: (r: EngineerKpi) => number) => {
-    const den = rows.reduce((s, r) => s + denom(r), 0);
-    if (den === 0) return 0;
-    return round2(rows.reduce((s, r) => s + pick(r) * denom(r), 0) / den);
-  };
+function computeForTickets(engineer: User, tickets: KpiTicket[], shareOf: (ticket: KpiTicket) => number): EngineerKpi {
   return {
-    ticketsClosed: totalClosed,
-    weightedPoints: totalWeighted,
-    avgMttaMinutes: weightedAvg((r) => r.avgMttaMinutes, (r) => r.resolvedCount),
-    avgMttrMinutes: weightedAvg((r) => r.avgMttrMinutes, (r) => r.resolvedCount),
-    slaCompliance: weightedAvg((r) => r.slaCompliance, (r) => r.ticketsClosed),
-    firstTimeFixRate: weightedAvg((r) => r.firstTimeFixRate, (r) => r.resolvedCount),
-    rcaCompliance: weightedAvg((r) => r.rcaCompliance, (r) => r.resolvedCount),
-    reopenCount: rows.reduce((s, r) => s + r.reopenCount, 0),
-    resolvedCount: totalResolved,
+    engineerId: engineer.id,
+    engineerName: engineer.name,
+    engineerEmail: engineer.email,
+    division: engineer.division,
+    ...computeMetrics(tickets, shareOf),
   };
 }
 
 export interface KpiResult {
   range: { from: string; to: string };
   engineers: EngineerKpi[];
-  team: ReturnType<typeof aggregate>;
+  team: KpiMetrics;
 }
 
 export async function computeKpis(range: KpiRange): Promise<KpiResult> {
@@ -117,9 +105,10 @@ export async function computeKpis(range: KpiRange): Promise<KpiResult> {
 
   const tickets = await prisma.ticket.findMany({
     where: {
-      assignedToId: { in: engineers.map((e) => e.id) },
+      workers: { some: { userId: { in: engineers.map((e) => e.id) } } },
       status: { in: ['RESOLVED', 'CLOSED'] },
     },
+    include: { workers: { select: { userId: true, user: { select: { role: true } } } } },
   });
 
   const inRange = tickets.filter((t) => {
@@ -131,7 +120,10 @@ export async function computeKpis(range: KpiRange): Promise<KpiResult> {
   const rows = engineers.map((e) =>
     computeForTickets(
       e,
-      inRange.filter((t) => t.assignedToId === e.id),
+      inRange.filter((t) => t.workers.some((w) => w.userId === e.id)),
+      (t) =>
+        (t.finalWeight ?? t.complexityWeight) /
+        Math.max(1, t.workers.filter((w) => w.user.role === 'ENGINEER').length),
     ),
   );
 
@@ -140,7 +132,7 @@ export async function computeKpis(range: KpiRange): Promise<KpiResult> {
   return {
     range: { from: range.from.toISOString(), to: range.to.toISOString() },
     engineers: rows,
-    team: aggregate(rows),
+    team: computeMetrics(inRange, (t) => t.finalWeight ?? t.complexityWeight),
   };
 }
 

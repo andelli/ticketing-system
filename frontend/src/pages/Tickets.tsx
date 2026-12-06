@@ -38,12 +38,12 @@ import {
 import { CategoryBadge, PriorityBadge, SlaCountdown, StatusBadge } from '@/components/ticket-badges';
 import { api, downloadFile } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { cn, formatDateTime } from '@/lib/utils';
+import { useCategories } from '@/hooks/useCategories';
+import { cn, formatDateTime, workerNames } from '@/lib/utils';
 import type { PaginatedTickets, Ticket, User } from '@/lib/types';
 
 const STATUSES = ['OPEN', 'IN_PROGRESS', 'PENDING', 'RESOLVED', 'CLOSED'];
 const PRIORITIES = ['P1', 'P2', 'P3', 'P4'];
-const CATEGORIES = ['INC', 'ISR', 'CRQ', 'ACT'];
 
 interface Filters {
   search: string;
@@ -73,6 +73,8 @@ export function TicketsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
   const isManager = user?.role === 'MANAGER';
+  const { data: categoryData } = useCategories();
+  const categoryOptions = (categoryData?.categories ?? []).filter((c) => c.active).map((c) => c.code);
   const [filters, setFilters] = useState<Filters>(emptyFilters);
   const [sorting, setSorting] = useState<SortingState>([{ id: 'createdAt', desc: true }]);
   const [page, setPage] = useState(0);
@@ -93,15 +95,15 @@ export function TicketsPage() {
   });
 
   const { data: engData } = useQuery({
-    queryKey: ['engineers'],
-    queryFn: () => api.get<{ engineers: User[] }>('/api/auth/engineers'),
+    queryKey: ['staff'],
+    queryFn: () => api.get<{ staff: User[] }>('/api/auth/staff'),
   });
 
   const columns = useMemo<ColumnDef<Ticket>[]>(
     () => [
       {
         id: 'ticket',
-        header: 'Tiket',
+        header: 'Ticket',
         enableSorting: false,
         cell: ({ row }) => {
           const t = row.original;
@@ -120,12 +122,12 @@ export function TicketsPage() {
           );
         },
       },
-      { accessorKey: 'priority', header: 'Prioritas', cell: ({ row }) => <PriorityBadge priority={row.original.priority} /> },
+      { accessorKey: 'priority', header: 'Priority', cell: ({ row }) => <PriorityBadge priority={row.original.priority} /> },
       { accessorKey: 'status', header: 'Status', cell: ({ row }) => <StatusBadge status={row.original.status} /> },
       {
         id: 'assignee',
-        header: 'Engineer',
-        cell: ({ row }) => <span className="whitespace-nowrap text-xs">{row.original.assignedTo?.name ?? '—'}</span>,
+        header: 'In Progress By',
+        cell: ({ row }) => <span className="whitespace-nowrap text-xs">{workerNames(row.original.workers, '—')}</span>,
       },
       {
         id: 'sla',
@@ -134,7 +136,7 @@ export function TicketsPage() {
       },
       {
         accessorKey: 'createdAt',
-        header: 'Dibuat',
+        header: 'Created',
         cell: ({ row }) => <span className="whitespace-nowrap text-[11px] text-muted-foreground">{formatDateTime(row.original.createdAt)}</span>,
       },
       {
@@ -178,9 +180,9 @@ export function TicketsPage() {
       const p = buildQuery(filters);
       p.set('format', format);
       await downloadFile(`/api/tickets/export?${p.toString()}`, `tickets.${format}`);
-      toast.success(`Export ${format.toUpperCase()} berhasil`);
+      toast.success(`${format.toUpperCase()} export completed`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Export gagal');
+      toast.error(err instanceof Error ? err.message : 'Export failed');
     }
   };
 
@@ -189,20 +191,20 @@ export function TicketsPage() {
       <div className="shrink-0 border-b border-border bg-surface px-4 py-3">
         <div className="flex flex-wrap items-center gap-2">
           <div>
-            <h1 className="text-sm font-semibold">Semua Tiket</h1>
+            <h1 className="text-sm font-semibold">{isManager ? 'Archive & Export' : 'Ticket Archive'}</h1>
             <p className="text-[11px] text-muted-foreground">
-              Master data ticket log · {data?.total ?? 0} tiket{hasFilters ? ' (terfilter)' : ''}
+              All statuses · historical search{isManager ? ' & export' : ''} · {data?.total ?? 0} tickets{hasFilters ? ' (filtered)' : ''}
             </p>
           </div>
           <div className="ml-auto flex items-center gap-2">
             <Badge variant="outline" className="font-mono text-[10px]">
-              {rows.length} baris
+              {rows.length} rows
             </Badge>
             {isManager && (
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
                   <Button size="sm" variant="default">
-                    <Download className="h-3.5 w-3.5" /> Export Data Tiket
+                    <Download className="h-3.5 w-3.5" /> Export Ticket Data
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
@@ -227,12 +229,12 @@ export function TicketsPage() {
                 setFilters((f) => ({ ...f, search: e.target.value }));
                 setPage(0);
               }}
-              placeholder="Cari Ticket ID, Helpdesk ID, Service ID…"
+              placeholder="Search Ticket ID, Service ID, Work Order…"
               className="h-11 pl-8 text-sm"
             />
           </div>
           <FilterSelect value={filters.status} placeholder="Status" options={STATUSES} onChange={(v) => setFilters((f) => ({ ...f, status: v }))} />
-          <FilterSelect value={filters.category} placeholder="Kategori" options={CATEGORIES} onChange={(v) => setFilters((f) => ({ ...f, category: v }))} />
+          <FilterSelect value={filters.category} placeholder="Category" options={categoryOptions} onChange={(v) => setFilters((f) => ({ ...f, category: v }))} />
           <Button
             size="sm"
             variant={showAdvanced ? 'secondary' : 'outline'}
@@ -243,13 +245,13 @@ export function TicketsPage() {
           </Button>
           {showAdvanced && (
             <>
-              <FilterSelect value={filters.priority} placeholder="Prioritas" options={PRIORITIES} onChange={(v) => setFilters((f) => ({ ...f, priority: v }))} />
+              <FilterSelect value={filters.priority} placeholder="Priority" options={PRIORITIES} onChange={(v) => setFilters((f) => ({ ...f, priority: v }))} />
               <Select value={filters.assignee || 'all'} onValueChange={(v) => setFilters((f) => ({ ...f, assignee: v === 'all' ? '' : v }))}>
-                <SelectTrigger className="h-11 w-[160px] text-sm"><SelectValue placeholder="Engineer" /></SelectTrigger>
+                <SelectTrigger className="h-11 w-[160px] text-sm"><SelectValue placeholder="In Progress By" /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="all">Semua Engineer</SelectItem>
+                  <SelectItem value="all">All Workers</SelectItem>
                   <SelectItem value="unassigned">Unassigned</SelectItem>
-                  {engData?.engineers.map((e) => (
+                  {engData?.staff.map((e) => (
                     <SelectItem key={e.id} value={e.id}>{e.name}</SelectItem>
                   ))}
                 </SelectContent>
@@ -279,7 +281,7 @@ export function TicketsPage() {
       <div className="min-h-0 flex-1 overflow-auto scrollbar-thin">
         {isLoading ? (
           <div className="flex items-center justify-center py-16 text-xs text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat tiket…
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading tickets…
           </div>
         ) : (
           <Table>
@@ -306,7 +308,7 @@ export function TicketsPage() {
               {pageRows.length === 0 ? (
                 <TableRow>
                   <TableCell colSpan={columns.length} className="py-12 text-center text-xs text-muted-foreground">
-                    Tidak ada tiket yang cocok dengan filter.
+                    No tickets match the current filters.
                   </TableCell>
                 </TableRow>
               ) : (
@@ -329,7 +331,7 @@ export function TicketsPage() {
 
       <div className="flex shrink-0 items-center justify-between border-t border-border px-4 py-2 text-[11px] text-muted-foreground">
         <span>
-          Halaman {page + 1} dari {totalPages} · menampilkan {pageRows.length} dari {rows.length} baris
+          Page {page + 1} of {totalPages} · showing {pageRows.length} of {rows.length} rows
         </span>
         <div className="flex items-center gap-1">
           <Button variant="outline" size="iconSm" disabled={page === 0} onClick={() => setPage((p) => Math.max(0, p - 1))}>

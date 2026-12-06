@@ -21,12 +21,12 @@ const publicUser = (u: { id: string; name: string; email: string; role: string; 
 export async function authRoutes(app: FastifyInstance) {
   app.post('/login', async (request) => {
     const parsed = loginSchema.safeParse(request.body);
-    if (!parsed.success) throw badRequest('Email / password tidak valid');
+    if (!parsed.success) throw badRequest('Invalid email / password');
     const { email, password } = parsed.data;
     const user = await prisma.user.findUnique({ where: { email: email.toLowerCase() } });
-    if (!user || !user.active) throw unauthorized('Kredensial salah');
+    if (!user || !user.active) throw unauthorized('Invalid credentials');
     const ok = await bcrypt.compare(password, user.passwordHash);
-    if (!ok) throw unauthorized('Kredensial salah');
+    if (!ok) throw unauthorized('Invalid credentials');
     const token = app.jwt.sign(
       { sub: user.id, role: user.role, name: user.name, email: user.email },
       { expiresIn: env.JWT_EXPIRES },
@@ -51,11 +51,11 @@ export async function authRoutes(app: FastifyInstance) {
   });
 
   app.post('/demo-login', async (request) => {
-    if (!demoEnabled) throw unauthorized('Demo login dinonaktifkan');
+    if (!demoEnabled) throw unauthorized('Demo login is disabled');
     const body = z.object({ email: z.string().email() }).safeParse(request.body);
-    if (!body.success) throw badRequest('Email tidak valid');
+    if (!body.success) throw badRequest('Invalid email');
     const user = await prisma.user.findUnique({ where: { email: body.data.email.toLowerCase() } });
-    if (!user || !user.active) throw unauthorized('User demo tidak ditemukan');
+    if (!user || !user.active) throw unauthorized('Demo user not found');
     const token = app.jwt.sign(
       { sub: user.id, role: user.role, name: user.name, email: user.email },
       { expiresIn: env.JWT_EXPIRES },
@@ -70,5 +70,14 @@ export async function authRoutes(app: FastifyInstance) {
       select: { id: true, name: true, email: true, role: true, division: true },
     });
     return { engineers: users.map(publicUser) };
+  });
+
+  app.get('/staff', { preHandler: [app.authenticate] }, async () => {
+    const users = await prisma.user.findMany({
+      where: { active: true, role: { in: ['ENGINEER', 'MANAGER'] } },
+      orderBy: [{ role: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, email: true, role: true, division: true },
+    });
+    return { staff: users.map(publicUser) };
   });
 }

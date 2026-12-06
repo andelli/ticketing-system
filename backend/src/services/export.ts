@@ -25,23 +25,26 @@ async function sheetToBuffer(workbook: ExcelJS.Workbook): Promise<Buffer> {
 }
 
 const TICKET_HEADERS = [
-  'Ticket ID', 'Category', 'Priority', 'Title', 'Status', 'Requester', 'Requester Division',
-  'Assigned Engineer', 'Helpdesk Ticket ID', 'Customer Service ID', 'Circuit ID', 'Created At', 'Acknowledged At', 'Resolved At', 'Closed At',
+  'Ticket ID', 'Category', 'Priority', 'Title', 'Status', 'Created By / Requester', 'Requester Division',
+  'In Progress By', 'Helpdesk Ticket ID', 'Customer Service ID', 'Work Order', 'Circuit ID', 'Created At', 'Acknowledged At', 'Resolved At', 'Closed At',
   'MTTA (Minutes)', 'Active Work / MTTR (Minutes)', 'Total Pending (Minutes)', 'Pending Reasons History',
   'SLA Target (Minutes)', 'SLA Result (MET/BREACHED)', 'Complexity Weight (Final)', 'Reopen Count',
   'Root Cause Category', 'RCA Summary', 'Action Taken',
 ];
 
 type ExportTicket = Ticket & {
-  assignedTo: { name: string } | null;
+  createdBy: { name: string } | null;
+  workers: { user: { name: string } }[];
   pendingLogs: { reason: string; startedAt: Date }[];
 };
 
 function ticketRow(t: ExportTicket): unknown[] {
   const finalWeight = t.finalWeight ?? t.complexityWeight;
   return [
-    t.ticketId, t.category, t.priority, t.title, t.status, t.requesterName, t.requesterDivision ?? '',
-    t.assignedTo?.name ?? '', t.helpdeskTicketId ?? '', t.customerServiceId ?? '', t.circuitId ?? '', formatDateTime(t.createdAt),
+    t.ticketId, t.category, t.priority, t.title, t.status,
+    t.isExternalRequest ? t.requesterName : t.createdBy?.name ?? t.requesterName,
+    t.requesterDivision ?? '',
+    t.workers.map((w) => w.user.name).join(', '), t.helpdeskTicketId ?? '', t.customerServiceId ?? '', t.workOrderNumber ?? '', t.circuitId ?? '', formatDateTime(t.createdAt),
     formatDateTime(t.acknowledgedAt), formatDateTime(t.resolvedAt), formatDateTime(t.closedAt),
     decimalMinutes(t.mttaSeconds), decimalMinutes(t.activeWorkSeconds), decimalMinutes(t.pendingSeconds),
     t.pendingLogs.map((p) => `${formatDateTime(p.startedAt)}: ${p.reason}`).join(' | '),
@@ -55,7 +58,8 @@ export async function exportTickets(where: Prisma.TicketWhereInput, format: Expo
     where,
     orderBy: { createdAt: 'desc' },
     include: {
-      assignedTo: { select: { name: true } },
+      createdBy: { select: { name: true } },
+      workers: { include: { user: { select: { name: true } } }, orderBy: { createdAt: 'asc' } },
       pendingLogs: { orderBy: { startedAt: 'asc' }, select: { reason: true, startedAt: true } },
     },
   });
@@ -76,7 +80,7 @@ export async function exportTickets(where: Prisma.TicketWhereInput, format: Expo
   header.alignment = { vertical: 'middle', horizontal: 'center' };
   rows.forEach((r) => sheet.addRow(r));
 
-  const widths = [22, 10, 10, 40, 14, 22, 22, 22, 22, 22, 18, 22, 22, 22, 22, 14, 22, 20, 60, 18, 22, 20, 12, 22, 50, 50];
+  const widths = [22, 10, 10, 40, 14, 22, 22, 22, 22, 22, 18, 18, 22, 22, 22, 22, 14, 22, 20, 60, 18, 22, 20, 12, 22, 50, 50];
   widths.forEach((w, i) => {
     sheet.getColumn(i + 1).width = w;
   });

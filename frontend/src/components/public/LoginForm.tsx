@@ -30,21 +30,21 @@ export function LoginForm() {
     queryFn: () => api.get<DemoResponse>('/api/auth/demo-users'),
   });
 
-  const after = (role: string) => navigate(role === 'MANAGER' ? '/dashboard' : '/workspace');
+  const after = (role: string) => navigate(role === 'MANAGER' ? '/dashboard' : '/overview');
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!email || !password) {
-      toast.error('Email dan password wajib diisi');
+      toast.error('Email and password are required');
       return;
     }
     setLoading(true);
     try {
       const u = await login(email, password);
-      toast.success(`Selamat datang, ${u.name}`);
+      toast.success(`Welcome, ${u.name}`);
       after(u.role);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Login gagal');
+      toast.error(err instanceof Error ? err.message : 'Login failed');
     } finally {
       setLoading(false);
     }
@@ -54,10 +54,10 @@ export function LoginForm() {
     setDemoLoading(u.id);
     try {
       const res = await demoLogin(u.email);
-      toast.success(`Login demo sebagai ${res.name}`);
+      toast.success(`Demo login as ${res.name}`);
       after(res.role);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Demo login gagal');
+      toast.error(err instanceof Error ? err.message : 'Demo login failed');
     } finally {
       setDemoLoading(null);
     }
@@ -67,12 +67,12 @@ export function LoginForm() {
     <div className="space-y-4">
       <form onSubmit={submit} className="space-y-3">
         <div className="grid gap-1.5">
-          <Label htmlFor="email">Email Staff NOC</Label>
+          <Label htmlFor="email">NOC Staff Email</Label>
           <Input
             id="email"
             type="email"
             autoComplete="username"
-            placeholder="nama@ipcore.local"
+            placeholder="name@ipcore.local"
             value={email}
             onChange={(e) => setEmail(e.target.value)}
           />
@@ -90,7 +90,7 @@ export function LoginForm() {
         </div>
         <Button type="submit" className="w-full" disabled={loading}>
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <LogIn className="h-4 w-4" />}
-          Masuk ke Workspace
+          Sign in to Workspace
         </Button>
       </form>
 
@@ -98,7 +98,7 @@ export function LoginForm() {
         <div className="rounded-md border border-dashed border-border bg-surface p-3">
           <div className="mb-2 flex items-center gap-1.5 text-[11px] text-muted-foreground">
             <ShieldCheck className="h-3.5 w-3.5" />
-            Mode staging · login demo satu klik
+            Staging mode · one-click demo login
             {demo.password && <span className="ml-auto font-mono text-[10px] opacity-70">pwd: {demo.password}</span>}
           </div>
           <div className="grid grid-cols-2 gap-1.5">

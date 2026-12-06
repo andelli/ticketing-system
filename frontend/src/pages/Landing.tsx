@@ -18,7 +18,7 @@ export function LandingPage() {
   const [trackId, setTrackId] = useState('');
 
   if (!loading && user) {
-    return <Navigate to={user.role === 'MANAGER' ? '/dashboard' : '/workspace'} replace />;
+    return <Navigate to={user.role === 'MANAGER' ? '/dashboard' : '/overview'} replace />;
   }
 
   return (
@@ -41,7 +41,7 @@ export function LandingPage() {
             <Badge variant="outline" className="hidden font-mono text-[10px] uppercase sm:inline-flex">
               internal platform
             </Badge>
-            <Button variant="ghost" size="icon" onClick={toggleTheme} title="Ganti tema" aria-label="Ganti tema">
+            <Button variant="ghost" size="icon" onClick={toggleTheme} title="Toggle theme" aria-label="Toggle theme">
               {theme === 'dark' ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
             </Button>
           </div>
@@ -53,21 +53,21 @@ export function LandingPage() {
               Ticketing IP Core
             </h1>
             <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
-              Sistem tiket internal Tier-2/Tier-3 untuk insiden, ISR, CRQ, dan aktivitas.
+              Internal Tier-2/Tier-3 ticketing for incidents, ISRs, CRQs, and activities.
             </p>
           </div>
 
           <Card className="border-border bg-card shadow-large">
             <CardHeader className="pb-3">
-              <CardTitle className="text-base">Akses Portal</CardTitle>
-              <CardDescription>Masuk sebagai staff NOC, ajukan ISR, atau lacak tiket Anda.</CardDescription>
+              <CardTitle className="text-base">Portal Access</CardTitle>
+              <CardDescription>Sign in as NOC staff, submit an ISR, or track your ticket.</CardDescription>
             </CardHeader>
             <CardContent>
               <Tabs value={tab} onValueChange={setTab}>
                 <TabsList className="grid w-full grid-cols-3">
-                  <TabsTrigger value="login">Login Staff</TabsTrigger>
+                  <TabsTrigger value="login">Staff Login</TabsTrigger>
                   <TabsTrigger value="isr">Request ISR</TabsTrigger>
-                  <TabsTrigger value="track">Cek Status</TabsTrigger>
+                  <TabsTrigger value="track">Track Ticket</TabsTrigger>
                 </TabsList>
                 <TabsContent value="login" className="pt-3">
                   <LoginForm />

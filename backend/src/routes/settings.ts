@@ -13,11 +13,11 @@ function validateFormat(format: string): string[] {
   const tokens = format.match(/\{[^}]*\}/g) || [];
   const errors: string[] = [];
   for (const t of tokens) {
-    if (!/^\{(CAT|YYYY|YY|MM|DD|SEQ(:\d+)?)\}$/.test(t)) errors.push(`Token tidak dikenal: ${t}`);
+    if (!/^\{(CAT|YYYY|YY|MM|DD|SEQ(:\d+)?)\}$/.test(t)) errors.push(`Unknown token: ${t}`);
   }
-  if (!format.includes('{CAT}')) errors.push('Format wajib mengandung {CAT}');
-  if (!format.includes('{SEQ')) errors.push('Format wajib mengandung {SEQ:N}');
-  if (/\{SEQ:0*\}/.test(format)) errors.push('Lebar SEQ minimal 1');
+  if (!format.includes('{CAT}')) errors.push('Format must include {CAT}');
+  if (!format.includes('{SEQ')) errors.push('Format must include {SEQ:N}');
+  if (/\{SEQ:0*\}/.test(format)) errors.push('SEQ width must be at least 1');
   void FORMAT_TOKEN_RE;
   return errors;
 }
@@ -38,7 +38,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const parsed = z
       .object({ settings: z.record(z.string(), z.string()) })
       .safeParse(request.body);
-    if (!parsed.success) throw badRequest('Payload settings tidak valid');
+    if (!parsed.success) throw badRequest('Invalid settings payload');
 
     if (parsed.data.settings.ticket_id_format) {
       const errs = validateFormat(parsed.data.settings.ticket_id_format);
@@ -67,7 +67,7 @@ export async function settingsRoutes(app: FastifyInstance) {
         P4: z.object({ mttaMinutes: z.number().positive(), targetMinutes: z.number().positive() }),
       })
       .safeParse(request.body);
-    if (!parsed.success) throw badRequest('Target SLA tidak valid');
+    if (!parsed.success) throw badRequest('Invalid SLA targets');
     await setSetting('sla_targets', JSON.stringify(parsed.data as SlaTargets));
     await writeAudit(prisma, {
       userId: request.user.sub,
@@ -82,7 +82,7 @@ export async function settingsRoutes(app: FastifyInstance) {
     const parsed = z
       .object({ format: z.string().min(1), category: z.enum(['INC', 'ISR', 'CRQ', 'ACT']).default('INC') })
       .safeParse(request.body);
-    if (!parsed.success) throw badRequest('Format tidak valid');
+    if (!parsed.success) throw badRequest('Invalid format');
     const errors = validateFormat(parsed.data.format);
     const preview = renderTicketId(parsed.data.format, {
       category: parsed.data.category,

@@ -10,7 +10,7 @@ anti-ticket-farming staff KPIs.
 - **Storage:** PostgreSQL (data + immutable audit trail) + mounted upload volume (`UPLOAD_DIR`)
 - **Realtime:** Server-Sent Events (`/api/events`) for queue/SLA updates
 - **Exports:** Manager-only `.xlsx` (ExcelJS) & `.csv` for ticket logs and staff KPI
-- **UI language:** Bahasa Indonesia labels, English networking terms (BGP, ASN, RCA, MTTA, MTTR, SLA, CRQ, ISR, INC, ACT)
+- **UI language:** English throughout the interface, including networking terms (BGP, ASN, RCA, MTTA, MTTR, SLA, CRQ, ISR, INC, ACT)
 
 > Konteks lengkap proyek, keputusan, dan riwayat perubahan: [CONTEXT.md](./CONTEXT.md)
 
@@ -21,14 +21,16 @@ anti-ticket-farming staff KPIs.
 | Area | Highlights |
 |---|---|
 | Public portal `/` | Staff login, Division ISR request form (with clipboard paste & attachments), public ticket tracker |
+| Dashboard `/overview` | Personal engineer summary (active tickets, SLA, KPI points) + manager operations queue: pending approval, in progress, unassigned |
 | Auth & RBAC | JWT, two roles: `ENGINEER`, `MANAGER`; role-based middleware |
 | Ticket ID | Configurable pattern (`NOC-{CAT}-{YYYY}{MM}-{SEQ:4}`), **atomic** per-category/period sequence via PostgreSQL upsert |
-| Taxonomies | `INC` (minimal salah satu: Customer Service ID atau Helpdesk Ticket ID), `ISR`, `CRQ`, `ACT`; no POP partitioning |
+| Taxonomies | **Customizable** categories via Settings (code, name, color, order, active, requires approval, requires reference); defaults `INC`, `ISR`, `CRQ`, `ACT` |
 | State machine | `OPEN → IN_PROGRESS → PENDING ⇄ IN_PROGRESS → RESOLVED → CLOSED` + `REOPENED`; approval gate for ISR/CRQ/ACT |
 | SLA / stopwatch | MTTA lock on first start, active work stopwatch, pending pauses, P1/P2 RCA gate, auto-close 24h after resolve, 48h reopen penalty |
 | Worklogs | `multipart` uploads, `Ctrl+V` clipboard image paste, inline image lightbox, downloadable file pills |
+| Collaboration | Shared tickets with multiple **In Progress By** staff, editable by anyone; KPI points split evenly across workers |
 | KPI engine | Weighted output (1/3/5), avg MTTA, avg active MTTR, SLA %, first-time-fix %, RCA compliance %, manager weight override |
-| Manager center | Tremor metric cards, root-cause & category charts, 7×24 shift heatmap, KPI leaderboard, exports |
+| Manager center | Tremor metric cards, root-cause & category charts, KPI leaderboard, exports |
 | Operability | Command palette (`Ctrl+K`), emergency P1 quick-log, responsive mobile layout, light/dark theme, immutable audit timeline, webhook alerts |
 
 ---
@@ -44,13 +46,13 @@ anti-ticket-farming staff KPIs.
 │   │   └── seed.ts          realistic demo dataset (1 manager, 4 engineers, 25 tickets)
 │   └── src/
 │       ├── app.ts, server.ts, jobs.ts
-│       ├── routes/          auth, public, tickets, uploads, kpi, dashboard, settings, users, events
+│       ├── routes/          auth, public, tickets, uploads, kpi, dashboard, settings, categories, users, events
 │       ├── services/        tickets (state machine), kpi, dashboard, export, ticketQuery
 │       └── lib/             ticketId (atomic seq), sla, audit, files, webhook, events
 ├── frontend/                React SPA
 │   └── src/
 │       ├── components/      ui (shadcn), tickets, public, layout, Composer, CommandPalette…
-│       └── pages/           Landing, Workspace, Tickets, Dashboard, Settings
+│       └── pages/           Landing, Overview, Workspace, Tickets, Dashboard, Settings
 ├── Dockerfile.backend
 ├── Dockerfile.frontend
 ├── nginx.conf
@@ -155,18 +157,22 @@ docker volume rm ipcore_pgdata_prod ipcore_uploads_prod
 ```
 POST  /api/auth/login                    GET  /api/auth/me
 GET   /api/auth/demo-users               POST /api/auth/demo-login
+GET   /api/auth/staff                    GET  /api/auth/engineers
 POST  /api/public/isr                    GET  /api/public/track/:ticketId
 
 GET   /api/tickets?filters               POST /api/tickets
 POST  /api/tickets/emergency             GET  /api/tickets/:id
 POST  /api/tickets/:id/{start|pause|resume|resolve|close|reopen}
-POST  /api/tickets/:id/{approve|weight|assign}
+POST  /api/tickets/:id/approve|weight    PUT  /api/tickets/:id/workers
+PATCH /api/tickets/:id/details                    (MANAGER)
 POST  /api/tickets/:id/worklogs          GET  /api/tickets/:id/audit
 GET   /api/tickets/export?format=xlsx|csv        (MANAGER)
 
 GET   /api/kpi?date_from&date_to         GET  /api/kpi/export?format=  (MANAGER)
+GET   /api/overview                      (semua role)
 GET   /api/dashboard                     (MANAGER)
 GET   /api/settings                      PUT  /api/settings, /api/settings/sla (MANAGER)
+GET   /api/categories                    POST/PUT/DELETE /api/categories (MANAGER)
 GET   /api/users                         POST/PUT /api/users (MANAGER)
 POST  /api/uploads                       GET  /api/events?token=   (SSE)
 ```

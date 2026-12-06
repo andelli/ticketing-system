@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Inbox, Loader2, Plus, Search, SlidersHorizontal, Filter } from 'lucide-react';
+import { Inbox, Loader2, Plus, Search, SlidersHorizontal, Filter, PanelRightOpen } from 'lucide-react';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Input } from '@/components/ui/input';
@@ -11,26 +11,19 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { CategoryBadge, PriorityBadge, SlaCountdown, StatusBadge } from '@/components/ticket-badges';
 import { TicketDetail } from '@/components/tickets/TicketDetail';
 import { NewTicketDialog } from '@/components/tickets/NewTicketDialog';
+import { useCategories } from '@/hooks/useCategories';
 import { useIsMobile } from '@/hooks/useIsMobile';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
-import { cn } from '@/lib/utils';
-import type { PaginatedTickets, Ticket } from '@/lib/types';
-
-const CATEGORY_TABS = [
-  { value: 'ALL', label: 'Semua' },
-  { value: 'INC', label: 'INC' },
-  { value: 'ISR', label: 'ISR' },
-  { value: 'CRQ', label: 'CRQ' },
-  { value: 'ACT', label: 'ACT' },
-];
+import { cn, workerNames } from '@/lib/utils';
+import type { PaginatedTickets, Ticket, TicketCategory } from '@/lib/types';
 
 const SCOPES = [
-  { value: 'active', label: 'Aktif', icon: Filter },
-  { value: 'my', label: 'Tiket Saya', icon: Inbox },
-  { value: 'unassigned', label: 'Belum Diambil', icon: Inbox },
-  { value: 'pending_approval', label: 'Perlu Approval', icon: SlidersHorizontal },
-  { value: 'pending_external', label: 'Menunggu Eksternal', icon: SlidersHorizontal },
+  { value: 'active', label: 'Active', icon: Filter },
+  { value: 'my', label: 'My Tickets', icon: Inbox },
+  { value: 'unassigned', label: 'Unassigned', icon: Inbox },
+  { value: 'pending_approval', label: 'Pending Approval', icon: SlidersHorizontal },
+  { value: 'pending_external', label: 'Pending External', icon: SlidersHorizontal },
 ];
 
 function TicketRow({
@@ -53,7 +46,10 @@ function TicketRow({
       <div className="flex items-center gap-1.5">
         <CategoryBadge category={ticket.category} />
         <PriorityBadge priority={ticket.priority} />
-        {ticket.isExternalRequest && <Badge variant="purple" className="text-[8px]">DIVISI</Badge>}
+        {ticket.approvalStatus === 'PENDING_APPROVAL' && (
+          <Badge variant="warning" className="px-1 py-0 text-[8px]">APPROVAL</Badge>
+        )}
+        {ticket.isExternalRequest && <Badge variant="purple" className="text-[8px]">DIVISION</Badge>}
         <span className="ml-auto">
           <SlaCountdown ticket={ticket} compact />
         </span>
@@ -62,7 +58,7 @@ function TicketRow({
       <div className="mt-1 flex items-center gap-2 text-[10px] text-muted-foreground">
         <span className="font-mono">{ticket.ticketId}</span>
         <StatusBadge status={ticket.status} />
-        <span className="ml-auto truncate">{ticket.assignedTo?.name ?? 'Belum diambil'}</span>
+        <span className="ml-auto truncate">{workerNames(ticket.workers)}</span>
       </div>
     </button>
   );
@@ -75,12 +71,15 @@ interface QueuePaneProps {
   setScope: (v: string) => void;
   search: string;
   setSearch: (v: string) => void;
+  categories: TicketCategory[];
   total: number;
   items: Ticket[];
   isLoading: boolean;
   selectedId: string | null;
   onSelect: (id: string) => void;
   onNew: () => void;
+  collapsed?: boolean;
+  onExpandDetail?: () => void;
 }
 
 function QueuePane({
@@ -90,12 +89,15 @@ function QueuePane({
   setScope,
   search,
   setSearch,
+  categories,
   total,
   items,
   isLoading,
   selectedId,
   onSelect,
   onNew,
+  collapsed,
+  onExpandDetail,
 }: QueuePaneProps) {
   return (
     <div className="flex h-full min-h-0 flex-col bg-surface">
@@ -106,20 +108,26 @@ function QueuePane({
             <Input
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Cari tiket / Ticket ID…"
+              placeholder="Search ticket / Ticket ID…"
               className="h-11 pl-8 text-sm"
             />
           </div>
+          {collapsed && selectedId && onExpandDetail && (
+            <Button variant="outline" size="icon" onClick={onExpandDetail} title="Show detail" aria-label="Show detail">
+              <PanelRightOpen className="h-4 w-4" />
+            </Button>
+          )}
           <Button className="shrink-0" onClick={onNew}>
-            <Plus className="h-4 w-4" /> <span className="hidden sm:inline">Baru</span>
+            <Plus className="h-4 w-4" /> <span className="hidden sm:inline">New</span>
           </Button>
         </div>
 
         <Tabs value={category} onValueChange={setCategory}>
-          <TabsList className="grid w-full grid-cols-5">
-            {CATEGORY_TABS.map((t) => (
-              <TabsTrigger key={t.value} value={t.value} className="text-[11px]">
-                {t.label}
+          <TabsList className="flex w-full overflow-x-auto">
+            <TabsTrigger value="ALL" className="flex-1 whitespace-nowrap text-[11px]">All</TabsTrigger>
+            {categories.map((c) => (
+              <TabsTrigger key={c.code} value={c.code} title={c.name} className="flex-1 whitespace-nowrap text-[11px]">
+                {c.name}
               </TabsTrigger>
             ))}
           </TabsList>
@@ -143,20 +151,23 @@ function QueuePane({
         </div>
       </div>
 
-      <div className="flex items-center justify-between border-b border-border px-3 py-2 text-[10px] uppercase tracking-wide text-muted-foreground">
-        <span>Antrian</span>
-        <span className="font-mono">{total} tiket</span>
+      <div className="flex items-center justify-between border-b border-border px-3 py-2">
+        <div>
+          <div className="text-[11px] font-semibold text-foreground">Workspace</div>
+          <div className="text-[10px] text-muted-foreground">Active tickets · execution &amp; updates</div>
+        </div>
+        <span className="font-mono text-[10px] text-muted-foreground">{total} tickets</span>
       </div>
 
       <ScrollArea className="min-h-0 flex-1">
         {isLoading ? (
           <div className="flex items-center justify-center py-10 text-xs text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat queue…
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading queue…
           </div>
         ) : items.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-1 py-12 text-xs text-muted-foreground">
             <Inbox className="h-6 w-6" />
-            Tidak ada tiket pada filter ini.
+            No tickets match this filter.
           </div>
         ) : (
           <div className="divide-y divide-border">
@@ -170,14 +181,11 @@ function QueuePane({
   );
 }
 
-function EmptyDetail({ onNew }: { onNew: () => void }) {
+function EmptyDetail() {
   return (
     <div className="flex h-full flex-col items-center justify-center gap-2 text-sm text-muted-foreground">
       <Inbox className="h-8 w-8" />
-      Pilih tiket dari queue untuk melihat detail.
-      <Button variant="outline" onClick={onNew}>
-        <Plus className="h-4 w-4" /> Buat Tiket Baru
-      </Button>
+      Select a ticket from the queue to view details.
     </div>
   );
 }
@@ -186,12 +194,19 @@ export function WorkspacePage() {
   const { user } = useAuth();
   const queryClient = useQueryClient();
   const isMobile = useIsMobile();
+  const { data: categoryData } = useCategories();
+  const categories = (categoryData?.categories ?? []).filter((c) => c.active);
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('ticket');
   const [category, setCategory] = useState('ALL');
   const [scope, setScope] = useState('active');
   const [search, setSearch] = useState('');
   const [newOpen, setNewOpen] = useState(false);
+  const [detailOpen, setDetailOpen] = useState(true);
+
+  useEffect(() => {
+    if (selectedId) setDetailOpen(true);
+  }, [selectedId]);
 
   useEffect(() => {
     if (params.get('new') === '1') {
@@ -223,6 +238,7 @@ export function WorkspacePage() {
   const items = data?.items ?? [];
 
   const select = (id: string) => {
+    setDetailOpen(true);
     const next = new URLSearchParams(params);
     next.set('ticket', id);
     setParams(next, { replace: true });
@@ -235,13 +251,13 @@ export function WorkspacePage() {
   };
 
   useEffect(() => {
-    if (!isMobile && !selectedId && items.length > 0) {
+    if (!isMobile && detailOpen && !selectedId && items.length > 0) {
       const next = new URLSearchParams(params);
       next.set('ticket', items[0].id);
       setParams(next, { replace: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [items.length, selectedId, isMobile]);
+  }, [items.length, selectedId, isMobile, detailOpen]);
 
   const queuePane = (
     <QueuePane
@@ -251,12 +267,15 @@ export function WorkspacePage() {
       setScope={setScope}
       search={search}
       setSearch={setSearch}
+      categories={categories}
       total={data?.total ?? 0}
       items={items}
       isLoading={isLoading}
       selectedId={selectedId}
       onSelect={select}
       onNew={() => setNewOpen(true)}
+      collapsed={!detailOpen}
+      onExpandDetail={() => setDetailOpen(true)}
     />
   );
 
@@ -284,6 +303,15 @@ export function WorkspacePage() {
     );
   }
 
+  if (!detailOpen) {
+    return (
+      <>
+        <div className="h-full">{queuePane}</div>
+        {dialog}
+      </>
+    );
+  }
+
   return (
     <>
       <ResizablePanelGroup direction="horizontal" className="h-full">
@@ -292,7 +320,11 @@ export function WorkspacePage() {
         </ResizablePanel>
         <ResizableHandle withHandle />
         <ResizablePanel defaultSize={66} minSize={40} className="min-w-0">
-          {selectedId ? <TicketDetail ticketId={selectedId} /> : <EmptyDetail onNew={() => setNewOpen(true)} />}
+          {selectedId ? (
+            <TicketDetail ticketId={selectedId} onCollapse={() => setDetailOpen(false)} />
+          ) : (
+            <EmptyDetail />
+          )}
         </ResizablePanel>
       </ResizablePanelGroup>
       {dialog}

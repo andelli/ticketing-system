@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import {
   BarChart3,
   Inbox,
-  Plus,
+  LayoutDashboard,
   Search,
   Settings,
   Ticket as TicketIcon,
@@ -45,7 +45,7 @@ export function CommandPalette({
     const t = term.toLowerCase();
     return items
       .filter((tk) =>
-        [tk.ticketId, tk.title, tk.helpdeskTicketId, tk.customerServiceId, tk.ipPrefix, tk.circuitId]
+        [tk.ticketId, tk.title, tk.helpdeskTicketId, tk.customerServiceId, tk.workOrderNumber, tk.circuitId]
           .filter(Boolean)
           .some((v) => String(v).toLowerCase().includes(t)),
       )
@@ -61,14 +61,11 @@ export function CommandPalette({
 
   return (
     <CommandDialog open={open} onOpenChange={onOpenChange}>
-      <CommandInput placeholder="Cari tiket, Ticket ID, Customer Service ID…" value={term} onValueChange={setTerm} />
+      <CommandInput placeholder="Search tickets, Ticket ID, Service ID, Work Order…" value={term} onValueChange={setTerm} />
       <CommandList>
-        <CommandEmpty>Tidak ada hasil.</CommandEmpty>
+        <CommandEmpty>No results.</CommandEmpty>
 
-        <CommandGroup heading="Aksi Cepat">
-          <CommandItem onSelect={() => go('/workspace?new=1')}>
-            <Plus className="h-4 w-4" /> Buat Tiket Baru
-          </CommandItem>
+        <CommandGroup heading="Quick Actions">
           <CommandItem
             onSelect={() => {
               onOpenChange(false);
@@ -81,12 +78,15 @@ export function CommandPalette({
 
         <CommandSeparator />
 
-        <CommandGroup heading="Navigasi">
+        <CommandGroup heading="Navigation">
+          <CommandItem onSelect={() => go('/overview')}>
+            <LayoutDashboard className="h-4 w-4" /> Dashboard
+          </CommandItem>
           <CommandItem onSelect={() => go('/workspace')}>
-            <Inbox className="h-4 w-4" /> Engineer Workspace
+            <Inbox className="h-4 w-4" /> Workspace
           </CommandItem>
           <CommandItem onSelect={() => go('/tickets')}>
-            <TicketIcon className="h-4 w-4" /> Semua Tiket
+            <TicketIcon className="h-4 w-4" /> Ticket Archive
           </CommandItem>
           {user?.role === 'MANAGER' && (
             <>
@@ -102,7 +102,7 @@ export function CommandPalette({
 
         <CommandSeparator />
 
-        <CommandGroup heading="Tiket">
+        <CommandGroup heading="Tickets">
           {results.map((t) => (
             <CommandItem key={t.id} value={`${t.ticketId} ${t.title}`} onSelect={() => openTicket(t)} className="flex items-center gap-2">
               <CategoryBadge category={t.category} />
@@ -113,7 +113,7 @@ export function CommandPalette({
           ))}
           {results.length === 0 && (
             <div className="px-2 py-3 text-xs text-muted-foreground">
-              <Search className="mr-1 inline h-3 w-3" /> Tidak ada tiket yang cocok.
+              <Search className="mr-1 inline h-3 w-3" /> No matching tickets.
             </div>
           )}
         </CommandGroup>

@@ -16,7 +16,7 @@ Sistem tiket internal **NOC IP Core** untuk pekerjaan Tier-2/Tier-3:
 
 Tujuan utama: antrian kerja yang jelas, SLA transparan, stopwatch kerja aktif, pause yang terukur, audit trail immutable, dan KPI staff berbobot yang tidak memberi reward untuk ticket farming.
 
-UI berbahasa **Bahasa Indonesia**; istilah teknis jaringan tetap Inggris (`BGP`, `ASN`, `RCA`, `MTTA`, `MTTR`, `SLA`, `CRQ`, `ISR`, `INC`, `ACT`).
+UI is fully in **English**; networking terms remain standard (`BGP`, `ASN`, `RCA`, `MTTA`, `MTTR`, `SLA`, `CRQ`, `ISR`, `INC`, `ACT`).
 
 ---
 
@@ -56,8 +56,8 @@ Port lokal saat ini:
 │       ├── server.ts
 │       ├── jobs.ts                # SLA warning / auto-close / dsb.
 │       ├── routes/                # auth, public, tickets, uploads, kpi,
-│       │                          # dashboard, settings, users, events
-│       ├── services/              # tickets (state machine), kpi, dashboard,
+│       │                          # dashboard, overview, settings, categories, users, events
+│       ├── services/              # tickets (state machine), kpi, dashboard, overview,
 │       │                          # export, ticketQuery
 │       └── lib/                   # ticketId, sla, audit, files, webhook, events
 ├── frontend/
@@ -68,10 +68,11 @@ Port lokal saat ini:
 │       │   ├── tickets/TicketDetail.tsx
 │       │   ├── public/{LoginForm,IsrForm,TrackerForm}.tsx
 │       │   ├── settings/UsersPanel.tsx
+│       │   ├── settings/CategoriesPanel.tsx
 │       │   ├── ui/*               # primitives shadcn
 │       │   ├── Composer.tsx, CommandPalette.tsx, EmergencyDialog.tsx
 │       │   └── ticket-badges.tsx
-│       ├── pages/                 # Landing, Workspace, Tickets, Dashboard, Settings
+│       ├── pages/                 # Landing, Overview, Workspace, Tickets, Dashboard, Settings
 │       ├── lib/                   # api, auth, theme, types, utils
 │       └── index.css              # semantic light/dark tokens
 ├── Dockerfile.backend
@@ -183,15 +184,25 @@ Demo quick-login hanya aktif saat `APP_ENV=development|staging`.
 
 ### Role
 
-- `ENGINEER`: membuat/mengerjakan tiket, worklog, start/pause/resume/resolve/close/reopen, assign diri.
+- `ENGINEER`: membuat/mengerjakan tiket, worklog, start/pause/resume/resolve/close/reopen, atur In Progress By.
 - `MANAGER`: semua akses engineer + approve ISR/CRQ/ACT, override bobot, KPI, dashboard, export, settings, user management.
+
+### Shared tickets & In Progress By
+
+Semua tiket bersifat shared; tidak ada satu assignee tetap. Relasi `TicketWorker` menyimpan banyak staff per tiket. Siapa pun yang login dapat mengubah daftar **In Progress By** lewat `PUT /api/tickets/:id/workers`. Start work otomatis menambahkan user yang memulai. KPI poin tiket dibagi rata ke worker ber-role `ENGINEER`; `MANAGER` yang ikut mengerjakan tidak mengurangi porsi engineer.
 
 ### Kategori
 
-- `INC` — Incident, eskalasi Helpdesk.
-- `ISR` — Internal Service Request.
-- `CRQ` — Change Request.
-- `ACT` — Activity / pekerjaan internal.
+Kategori sekarang **data-driven** lewat model `TicketCategory`, bukan enum hardcoded. Manager dapat menambah, mengubah nama/warna/urutan, menonaktifkan, atau menghapus kategori (hanya jika belum dipakai tiket). Kode kategori dipakai pada Ticket ID dan tidak dapat diubah.
+
+Default seed:
+
+- `INC` — Incident, wajib referensi (CS ID atau Helpdesk ID), tanpa approval.
+- `ISR` — Internal Service Request, butuh approval.
+- `CRQ` — Change Request, butuh approval.
+- `ACT` — Activity / pekerjaan internal, butuh approval.
+
+Setiap kategori punya flag `requiresApproval` dan `requiresReference` yang menentukan workflow form dan tombol start.
 
 ### State machine
 
@@ -242,10 +253,12 @@ Sequence atomic per kategori/periode memakai PostgreSQL upsert, dapat diubah man
 
 ### Public ISR (`/`)
 
-Field: nama, divisi, email, prioritas, judul, deskripsi, **satu referensi Service ID / Work Order Number**, lampiran.
+Field: nama, divisi, email, judul, deskripsi, **Service ID** dan **Work Order Number** (terpisah, wajib minimal salah satu), lampiran.
 
+- Prioritas **tidak dapat ditentukan pemohon**; tiket ISR publik default `P3` dan manager dapat mengubahnya saat review.
+- Service ID dan Work Order Number wajib diisi minimal salah satu; manager dapat mengoreksi/melengkapinya lewat `PATCH /api/tickets/:id/details`.
 - Tidak ada field teknis: device, interface, remote ASN, circuit ID, IP prefix.
-- Placeholder Service ID bersifat umum: `Masukkan Service ID / Work Order` (tanpa contoh nomor).
+- Placeholder Service ID / Work Order bersifat umum (tanpa contoh nomor).
 - Divisi memakai 4 direktorat:
   - Direktorat Operasional
   - Direktorat Infrastruktur
@@ -254,10 +267,10 @@ Field: nama, divisi, email, prioritas, judul, deskripsi, **satu referensi Servic
 
 ### Internal ticket (`NewTicketDialog`)
 
-Field: kategori, prioritas, bobot, referensi, judul, deskripsi, requester, lampiran.
+Field: kategori, prioritas, bobot, referensi, judul, deskripsi, lampiran.
 
-- Tidak ada Device Hostname / Interface / Remote ASN / Circuit ID / IP Prefix.
-- Untuk `INC`: **minimal salah satu** dari Customer Service ID atau Helpdesk Ticket ID.
+- Requester tidak diisi manual; tiket internal menampilkan **Created by** dari user pembuat.
+- Untuk kategori dengan `requiresReference` (default `INC`): **minimal salah satu** dari Customer Service ID atau Helpdesk Ticket ID.
   - Helpdesk Ticket ID opsional jika Service ID sudah diisi.
   - Berlaku juga di backend (`services/tickets.ts`) dan Emergency P1.
 - Label tidak lagi memakai `*` pada kedua referensi; ada helper “Minimal salah satu referensi wajib diisi.”
@@ -288,18 +301,33 @@ Field: kategori, prioritas, bobot, referensi, judul, deskripsi, requester, lampi
 - Theme toggle light/dark.
 - Copy marketing panjang (“Kendali penuh insiden…”, “Emergency P1 quick-log”, “Immutable audit trail”) sudah dihapus.
 
-### Workspace `/workspace`
+### Dashboard `/overview`
+
+Halaman ringkasan untuk semua role. Engineer melihat dashboard personal; manager melihat antrian operasional.
+
+- Engineer: tiket aktif, SLA compliance, poin KPI, MTTA/MTTR, FTF, RCA, daftar tiket aktif, tiket yang mendekati/melewati SLA, dan ringkasan antrian tim.
+- Manager: kartu **Perlu Approval**, **Sedang Berjalan**, **Belum Diambil**, dan **SLA At Risk**, plus tiga daftar tiket terpisah agar approval vs pekerjaan berjalan tidak tercampur.
+- “Belum Diambil” hanya berisi tiket OPEN/REOPENED yang belum butuh approval, sehingga tidak duplikat dengan daftar approval.
+- Engineer diarahkan ke `/overview` setelah login; manager tetap ke `/dashboard` (Command Center), dan bisa membuka Dashboard Operasional dari nav.
+
+### Antrian Kerja `/workspace`
+
+Fokus: antrian tiket aktif dan eksekusi (start/pause/resume/resolve/close, worklog, detail).
 
 - Default hanya tiket aktif.
-- Baris 3-line ringkas; kategori, prioritas, SLA, status, assignee.
+- Baris 3-line ringkas; kategori, prioritas, SLA, status, In Progress By.
 - Filter cepat: Aktif, Tiket Saya, Belum Diambil, Perlu Approval, Menunggu Eksternal.
+- Tab kategori mengikuti konfigurasi `TicketCategory` (aktif), bukan daftar hardcoded.
+- Tombol **+ Baru** hanya ada di queue workspace; tombol “Buat Tiket Baru” di sidebar sudah dihapus.
+- Panel detail desktop bisa di-collapse lewat tombol “Sembunyikan detail”; saat tertutup list memakai lebar penuh dan tombol “Tampilkan detail” muncul jika ada tiket terpilih.
 - Mobile: daftar dulu, buka detail full-screen dengan tombol Kembali.
-- Dialog buat tiket baru via `?new=1`.
 
-### Semua Tiket `/tickets`
+### Arsip Tiket `/tickets`
+
+Fokus: histori semua status (termasuk CLOSED), pencarian, filter lanjutan, dan export (MANAGER). Bukan antrian kerja aktif.
 
 - Tabel master 6 kolom: tiket, prioritas, status, engineer, SLA, dibuat.
-- Search + filter status/kategori (utama), prioritas/assignee/tanggal (lanjutan).
+- Search + filter status/kategori (utama), prioritas/worker/tanggal (lanjutan).
 - Pagination client-side; fetch sampai 200 baris.
 - Export XLSX/CSV manager-only.
 - **Perbaikan penting:** data tabel di-memoize (`tableData`) agar TanStack Table tidak menerima array kosong baru setiap render saat query pending; sebelumnya ini menyebabkan freeze saat filter.
@@ -307,7 +335,7 @@ Field: kategori, prioritas, bobot, referensi, judul, deskripsi, requester, lampi
 ### Dashboard `/dashboard` (manager)
 
 - Tab **Ringkasan**: metric cards, P1/P2 aktif, SLA compliance, avg MTTR, approaching breach, KPI leaderboard.
-- Tab **Analitik**: root-cause chart, **Kategori Aktif** donut, shift workload heatmap 7×24.
+- Tab **Analitik**: root-cause chart, **Kategori Aktif** donut, dan ringkasan kategori/prioritas/status.
 - Tidak ada chart “Top Affected Core Devices”.
 
 ### Settings `/settings` (manager)
@@ -316,8 +344,9 @@ Tab yang tersisa:
 
 1. Ticket ID format
 2. SLA Targets
-3. Users & Role
-4. Webhook (Telegram/Slack)
+3. Kategori (custom code/nama/warna/urutan/aktif/approval/referensi)
+4. Users & Role
+5. Webhook (Telegram/Slack)
 
 Tab **Core Devices sudah dihapus**.
 
@@ -334,18 +363,22 @@ Tab **Core Devices sudah dihapus**.
 ```
 POST  /api/auth/login                    GET  /api/auth/me
 GET   /api/auth/demo-users               POST /api/auth/demo-login
+GET   /api/auth/staff                    GET  /api/auth/engineers
 POST  /api/public/isr                    GET  /api/public/track/:ticketId
 
 GET   /api/tickets?filters               POST /api/tickets
 POST  /api/tickets/emergency             GET  /api/tickets/:id
 POST  /api/tickets/:id/{start|pause|resume|resolve|close|reopen}
-POST  /api/tickets/:id/{approve|weight|assign}
+POST  /api/tickets/:id/approve|weight    PUT  /api/tickets/:id/workers
+PATCH /api/tickets/:id/details                    (MANAGER)
 POST  /api/tickets/:id/worklogs          GET  /api/tickets/:id/audit
 GET   /api/tickets/export?format=xlsx|csv        (MANAGER)
 
 GET   /api/kpi?date_from&date_to         GET  /api/kpi/export?format=  (MANAGER)
+GET   /api/overview                      (semua role)
 GET   /api/dashboard                     (MANAGER)
 GET   /api/settings                      PUT  /api/settings, /api/settings/sla (MANAGER)
+GET   /api/categories                    POST/PUT/DELETE /api/categories (MANAGER)
 GET   /api/users                         POST/PUT /api/users (MANAGER)
 POST  /api/uploads                       GET  /api/events?token=   (SSE)
 ```
@@ -363,15 +396,14 @@ Export manager-only, CSV/XLSX, mengikuti filter yang aktif:
 
 ```
 Ticket ID, Category, Priority, Title, Status, Requester, Requester Division,
-Assigned Engineer, Helpdesk Ticket ID, Customer Service ID, Circuit ID,
+In Progress By, Helpdesk Ticket ID, Customer Service ID, Circuit ID,
 Created At, Acknowledged At, Resolved At, Closed At,
 MTTA (Minutes), Active Work / MTTR (Minutes), Total Pending (Minutes),
 Pending Reasons History, SLA Target (Minutes), SLA Result (MET/BREACHED),
 Complexity Weight (Final), Reopen Count, Root Cause Category, RCA Summary, Action Taken
 ```
 
-Tidak ada kolom Device Hostname, Interface, Remote ASN.
-`Circuit ID` masih dipertahankan; `IP Prefix` tidak termasuk kolom export saat ini.
+Tidak ada kolom Device Hostname, Interface, Remote ASN. `Circuit ID` masih dipertahankan; `IP Prefix` sudah dihapus.
 
 ---
 
@@ -403,7 +435,7 @@ Warna memakai **CSS variables semantik** (`background`, `surface`, `card`, `bord
 - Touch target minimal 44px; input 48px.
 - Responsif penuh: drawer mobile, workspace list/detail, tabel scroll, dialog stack.
 - Light & dark mode dengan toggle; pilihan disimpan di `localStorage`, default mengikuti `prefers-color-scheme`.
-- Label aksi Bahasa Indonesia; istilah jaringan tetap Inggris.
+- Action labels in English; networking terms remain standard.
 
 ---
 
@@ -413,11 +445,10 @@ Status saat ini:
 
 - Schema bersih: **tidak ada** `CoreDevice`, `ShiftHandover`, `deviceHostname`, `interface`, `remoteAsn`.
 - `Shift` enum dan tabel `ShiftHandover` sudah di-drop.
-- Kolom `Circuit ID` dan `IP Prefix` tetap ada.
-- Migration **di-squash** menjadi satu baseline `0_init` yang sesuai schema aktif.
-- Baseline ditandai applied di DB lokal (`prisma migrate resolve --applied 0_init`).
+- Kolom `Circuit ID` tetap ada; `IP Prefix` sudah dihapus.
+- Baseline `0_init` sesuai schema sebelum kategori dinamis; migration `20261203201658_configurable_categories` mengubah `Ticket.category` enum → TEXT (data lama dipertahankan dengan cast), menghapus enum `Category`, membuat `TicketCategory`, dan mengisi 4 kategori default.
 - `npx prisma migrate status` → **Database schema is up to date**.
-- Model aktif: `User`, `Setting`, `TicketSequence`, `Ticket`, `Worklog`, `Attachment`, `PendingLog`, `AuditLog`.
+- Model aktif: `User`, `Setting`, `TicketCategory`, `TicketSequence`, `Ticket`, `Worklog`, `Attachment`, `PendingLog`, `AuditLog`.
 
 Catatan: baseline migration dibuat karena sebelumnya tidak ada riwayat migrate yang benar-benar diterapkan (DB lokal dibentuk via `db push`). Jika ada environment lain yang sudah menerapkan migration lama, environment tersebut perlu di-reset atau dibuat migration transisi tersendiri.
 
@@ -445,7 +476,11 @@ Dihapus end-to-end:
 - response detail tiket tidak lagi menyertakan `handovers`,
 - tabel & enum di database sudah drop.
 
-Catatan: “Shift Workload Heatmap” dan indikator “Shift Pagi/Sore/Malam” **bukan** fitur handover; itu tetap ada untuk analitik beban kerja.
+Catatan: indikator “Shift Pagi/Sore/Malam” di header tetap ada; **Shift Workload Heatmap** sudah dihapus dari dashboard.
+
+### Shift Workload Heatmap
+
+Dihapus dari tab Analitik dan response `/api/dashboard`. Data heatmap sebelumnya diturunkan dari tiket, jadi tidak ada tabel/kolom database yang perlu dihapus.
 
 ### Core Devices & field teknis
 
@@ -512,6 +547,10 @@ cd backend && npm run build                       # lolos, menghasilkan dist/boo
 
 Bootstrap manager diuji pada database terpisah (`ipcore_bootstrap_test`): `migrate deploy` membuat schema, bootstrap membuat MANAGER pertama, dan run kedua ter-skip karena sudah ada MANAGER aktif. Database uji dihapus setelahnya.
 
+Kategori dinamis diuji melalui API: create/update/delete kategori custom, guard MANAGER, validasi `requiresReference`, approval otomatis `PENDING_APPROVAL`, dan penolakan hapus kategori yang masih dipakai. Migration kategori mempertahankan seluruh data tiket lama (26 tiket) dan mengisi 4 kategori default.
+
+Dashboard `/overview` diuji untuk kedua role: engineer mendapat ringkasan personal (tiket aktif, SLA, KPI), manager mendapat antrian terpisah — 5 perlu approval, 2 sedang berjalan, 3 belum diambil — dengan “Belum Diambil” tidak menduplikasi tiket approval.
+
 Runtime:
 
 - `GET /api/health` → `{"status":"ok"}`
@@ -534,7 +573,7 @@ Runtime:
 - User tidak dihapus permanen agar histori tiket/audit tetap utuh; gunakan deaktivasi.
 - Satu user bisa menjadi MANAGER; guard menjaga minimal satu manager aktif.
 - `page_size=200` untuk tabel “Semua Tiket” dan pagination client-side; cukup untuk volume NOC saat ini.
-- `Circuit ID` dan `IP Prefix` masih dipertahankan karena masih relevan sebagai referensi tiket, meskipun field device/interface/ASN sudah dihapus.
+- `Circuit ID` dipertahankan karena masih relevan sebagai referensi tiket; `IP Prefix` sudah dihapus dari skema dan UI.
 - Migration history disquash karena belum ada deployment yang memakai migration lama.
 
 ---
@@ -557,7 +596,7 @@ Runtime:
 
 1. **Jangan** mengembalikan field Device Hostname / Interface / Remote ASN ke form, export, detail, atau schema tanpa permintaan eksplisit.
 2. **Jangan** menambahkan kembali Shift Handover.
-3. Untuk tiket `INC`, referensi wajib divalidasi sebagai “salah satu”, bukan “keduanya”.
+3. Untuk kategori dengan `requiresReference`, referensi wajib divalidasi sebagai “salah satu”, bukan “keduanya”.
 4. Pertahankan empat direktorat pada form ISR.
 5. Pertahankan semantic color tokens; jangan hardcode warna light-only.
 6. Uji layout di viewport 390px dan mode dark setiap kali mengubah UI.

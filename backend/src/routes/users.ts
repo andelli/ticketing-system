@@ -34,7 +34,7 @@ const userSelect = {
   division: true,
   active: true,
   createdAt: true,
-  _count: { select: { assignedTickets: true } },
+  _count: { select: { workingTickets: true } },
 } satisfies Prisma.UserSelect;
 
 export async function userRoutes(app: FastifyInstance) {
@@ -62,12 +62,12 @@ export async function userRoutes(app: FastifyInstance) {
 
   app.post('/', { preHandler: [app.authenticate, app.requireManager] }, async (request, reply) => {
     const parsed = createSchema.safeParse(request.body);
-    if (!parsed.success) throw badRequest('Data user tidak valid', parsed.error.flatten());
+    if (!parsed.success) throw badRequest('Invalid user data', parsed.error.flatten());
     const data = parsed.data;
     const email = data.email.toLowerCase();
 
     const existing = await prisma.user.findUnique({ where: { email } });
-    if (existing) throw badRequest('Email sudah terdaftar');
+    if (existing) throw badRequest('Email is already registered');
 
     const passwordHash = await bcrypt.hash(data.password, 10);
     const user = await prisma.user.create({
@@ -98,16 +98,16 @@ export async function userRoutes(app: FastifyInstance) {
   app.put('/:id', { preHandler: [app.authenticate, app.requireManager] }, async (request) => {
     const { id } = request.params as { id: string };
     const parsed = updateSchema.safeParse(request.body);
-    if (!parsed.success) throw badRequest('Data user tidak valid', parsed.error.flatten());
+    if (!parsed.success) throw badRequest('Invalid user data', parsed.error.flatten());
     const payload = parsed.data;
 
     const target = await prisma.user.findUnique({ where: { id } });
-    if (!target) throw notFound('User tidak ditemukan');
+    if (!target) throw notFound('User not found');
 
     const isSelf = target.id === request.user.sub;
-    if (isSelf && payload.active === false) throw badRequest('Tidak dapat menonaktifkan akun sendiri');
+    if (isSelf && payload.active === false) throw badRequest('You cannot deactivate your own account');
     if (isSelf && payload.role && payload.role !== 'MANAGER') {
-      throw badRequest('Tidak dapat menurunkan role akun sendiri');
+      throw badRequest('You cannot demote your own account');
     }
 
     const losingManager =
@@ -118,7 +118,7 @@ export async function userRoutes(app: FastifyInstance) {
       const otherManagers = await prisma.user.count({
         where: { role: 'MANAGER', active: true, id: { not: target.id } },
       });
-      if (otherManagers === 0) throw badRequest('Minimal harus ada satu MANAGER aktif');
+      if (otherManagers === 0) throw badRequest('At least one active MANAGER is required');
     }
 
     let email = target.email;
@@ -126,7 +126,7 @@ export async function userRoutes(app: FastifyInstance) {
       email = payload.email.toLowerCase();
       if (email !== target.email) {
         const exists = await prisma.user.findUnique({ where: { email } });
-        if (exists) throw badRequest('Email sudah terdaftar');
+        if (exists) throw badRequest('Email is already registered');
       }
     }
 

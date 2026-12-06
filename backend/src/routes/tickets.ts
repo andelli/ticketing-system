@@ -16,7 +16,8 @@ import {
   reopenTicket,
   decideApproval,
   overrideWeight,
-  assignTicket,
+  setTicketWorkers,
+  updateTicketDetails,
   serializeTicket,
   type Actor,
 } from '../services/tickets.js';
@@ -28,11 +29,10 @@ const actorOf = (request: { user: { sub: string; name: string; role: 'ENGINEER' 
   role: request.user.role,
 });
 
-const categoryEnum = z.enum(['INC', 'ISR', 'CRQ', 'ACT']);
 const priorityEnum = z.enum(['P1', 'P2', 'P3', 'P4']);
 
 const createSchema = z.object({
-  category: categoryEnum,
+  category: z.string().min(1).max(12),
   priority: priorityEnum,
   title: z.string().min(3),
   description: z.string().min(3),
@@ -42,7 +42,6 @@ const createSchema = z.object({
   helpdeskTicketId: z.string().optional().nullable(),
   customerServiceId: z.string().optional().nullable(),
   circuitId: z.string().optional().nullable(),
-  ipPrefix: z.string().optional().nullable(),
   complexityWeight: z.number().int().optional(),
   attachmentIds: z.array(z.string()).optional(),
   channel: z.enum(['WEB', 'PUBLIC_PORTAL', 'EMERGENCY']).optional(),
@@ -67,8 +66,11 @@ export async function ticketRoutes(app: FastifyInstance) {
         skip: (page - 1) * pageSize,
         take: pageSize,
         include: {
-          assignedTo: { select: { id: true, name: true, email: true } },
-          createdBy: { select: { id: true, name: true, email: true } },
+          createdBy: { select: { id: true, name: true, email: true, division: true } },
+          workers: {
+            include: { user: { select: { id: true, name: true, email: true, division: true } } },
+            orderBy: { createdAt: 'asc' },
+          },
         },
       }),
     ]);
@@ -89,7 +91,7 @@ export async function ticketRoutes(app: FastifyInstance) {
 
   app.post('/', { preHandler: [app.authenticate] }, async (request, reply) => {
     const parsed = createSchema.safeParse(request.body);
-    if (!parsed.success) throw badRequest('Data tiket tidak valid', parsed.error.flatten());
+    if (!parsed.success) throw badRequest('Invalid ticket data', parsed.error.flatten());
     const data = parsed.data;
     const actor = actorOf(request);
     const ticket = await createTicket(
@@ -114,7 +116,7 @@ export async function ticketRoutes(app: FastifyInstance) {
         startedAt: z.string().optional(),
       })
       .safeParse(request.body);
-    if (!parsed.success) throw badRequest('Data darurat tidak lengkap', parsed.error.flatten());
+    if (!parsed.success) throw badRequest('Incomplete emergency data', parsed.error.flatten());
 
     const actor = actorOf(request);
     let ticket = await createTicket(
@@ -157,8 +159,11 @@ export async function ticketRoutes(app: FastifyInstance) {
     const ticket = await prisma.ticket.findUnique({
       where: { id },
       include: {
-        assignedTo: { select: { id: true, name: true, email: true } },
-        createdBy: { select: { id: true, name: true, email: true } },
+        createdBy: { select: { id: true, name: true, email: true, division: true } },
+        workers: {
+          include: { user: { select: { id: true, name: true, email: true, division: true } } },
+          orderBy: { createdAt: 'asc' },
+        },
         weightOverriddenBy: { select: { id: true, name: true } },
         worklogs: {
           orderBy: { createdAt: 'asc' },
@@ -172,7 +177,7 @@ export async function ticketRoutes(app: FastifyInstance) {
         auditLogs: { orderBy: { createdAt: 'asc' } },
       },
     });
-    if (!ticket) throw notFound('Tiket tidak ditemukan');
+    if (!ticket) throw notFound('Ticket not found');
     return { ticket: serializeTicket(ticket) };
   });
 
@@ -196,13 +201,13 @@ export async function ticketRoutes(app: FastifyInstance) {
         attachmentIds: z.array(z.string()).optional(),
       })
       .safeParse(request.body);
-    if (!parsed.success) throw badRequest('Data worklog tidak valid');
+    if (!parsed.success) throw badRequest('Invalid worklog data');
     const body = (parsed.data.body || '').trim();
     const attachmentIds = parsed.data.attachmentIds || [];
-    if (!body && attachmentIds.length === 0) throw badRequest('Worklog tidak boleh kosong');
+    if (!body && attachmentIds.length === 0) throw badRequest('Worklog cannot be empty');
 
     const ticket = await prisma.ticket.findUnique({ where: { id } });
-    if (!ticket) throw notFound('Tiket tidak ditemukan');
+    if (!ticket) throw notFound('Ticket not found');
 
     const worklog = await prisma.worklog.create({
       data: {
@@ -248,7 +253,7 @@ export async function ticketRoutes(app: FastifyInstance) {
   app.post('/:id/pause', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string };
     const parsed = z.object({ reason: z.string().min(1) }).safeParse(request.body);
-    if (!parsed.success) throw badRequest('Alasan pending wajib diisi');
+    if (!parsed.success) throw badRequest('Pending reason is required');
     return { ticket: serializeTicket(await pauseTicket(id, actorOf(request), parsed.data.reason)) };
   });
 
@@ -267,7 +272,7 @@ export async function ticketRoutes(app: FastifyInstance) {
         complexityWeight: z.number().int().optional(),
       })
       .safeParse(request.body ?? {});
-    if (!parsed.success) throw badRequest('Data resolve tidak valid');
+    if (!parsed.success) throw badRequest('Invalid resolve data');
     return { ticket: serializeTicket(await resolveTicket(id, actorOf(request), parsed.data)) };
   });
 
@@ -287,7 +292,7 @@ export async function ticketRoutes(app: FastifyInstance) {
     const parsed = z
       .object({ decision: z.enum(['APPROVED', 'REJECTED']), note: z.string().optional() })
       .safeParse(request.body);
-    if (!parsed.success) throw badRequest('Keputusan approval tidak valid');
+    if (!parsed.success) throw badRequest('Invalid approval decision');
     return {
       ticket: serializeTicket(await decideApproval(id, actorOf(request), parsed.data.decision, parsed.data.note)),
     };
@@ -298,18 +303,33 @@ export async function ticketRoutes(app: FastifyInstance) {
     const parsed = z
       .object({ weight: z.number().int(), reason: z.string().optional() })
       .safeParse(request.body);
-    if (!parsed.success) throw badRequest('Bobot tidak valid');
+    if (!parsed.success) throw badRequest('Invalid weight');
     return {
       ticket: serializeTicket(await overrideWeight(id, actorOf(request), parsed.data.weight, parsed.data.reason)),
     };
   });
 
-  app.post('/:id/assign', { preHandler: [app.authenticate] }, async (request) => {
+  app.patch('/:id/details', { preHandler: [app.authenticate, app.requireManager] }, async (request) => {
     const { id } = request.params as { id: string };
-    const parsed = z.object({ assigneeId: z.string().nullable() }).safeParse(request.body);
-    if (!parsed.success) throw badRequest('Assignee tidak valid');
+    const parsed = z
+      .object({
+        priority: priorityEnum.optional(),
+        customerServiceId: z.string().max(120).nullable().optional(),
+        workOrderNumber: z.string().max(120).nullable().optional(),
+      })
+      .safeParse(request.body);
+    if (!parsed.success) throw badRequest('Invalid ticket details');
     return {
-      ticket: serializeTicket(await assignTicket(id, actorOf(request), parsed.data.assigneeId)),
+      ticket: serializeTicket(await updateTicketDetails(id, actorOf(request), parsed.data)),
     };
+  });
+
+  app.put('/:id/workers', { preHandler: [app.authenticate] }, async (request) => {
+    const { id } = request.params as { id: string };
+    const parsed = z.object({ userIds: z.array(z.string()).max(20) }).safeParse(request.body);
+    if (!parsed.success) throw badRequest('Invalid workers');
+    const ticket = await setTicketWorkers(id, actorOf(request), parsed.data.userIds);
+    if (!ticket) throw notFound('Ticket not found');
+    return { ticket: serializeTicket(ticket) };
   });
 }

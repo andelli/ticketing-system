@@ -6,6 +6,7 @@ import {
   Loader2,
   Save,
   Settings2,
+  Tag,
   Timer,
   Users,
   Webhook,
@@ -20,6 +21,8 @@ import { Badge } from '@/components/ui/badge';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { api } from '@/lib/api';
 import { UsersPanel } from '@/components/settings/UsersPanel';
+import { CategoriesPanel } from '@/components/settings/CategoriesPanel';
+import { useCategories } from '@/hooks/useCategories';
 import type { Category, Priority, SettingsResponse, SlaTarget } from '@/lib/types';
 
 const TOKENS = ['{CAT}', '{YYYY}', '{YY}', '{MM}', '{DD}', '{SEQ:4}'];
@@ -51,6 +54,9 @@ const PRIORITIES: Priority[] = ['P1', 'P2', 'P3', 'P4'];
 
 export function SettingsPage() {
   const queryClient = useQueryClient();
+  const { data: categoryData } = useCategories();
+  const categoryCodes = (categoryData?.categories ?? []).map((c) => c.code);
+
   const [format, setFormat] = useState('NOC-{CAT}-{YYYY}{MM}-{SEQ:4}');
   const [previewCat, setPreviewCat] = useState<Category>('INC');
   const [savingFormat, setSavingFormat] = useState(false);
@@ -58,6 +64,13 @@ export function SettingsPage() {
   const [savingSla, setSavingSla] = useState(false);
   const [webhook, setWebhook] = useState('');
   const [savingWebhook, setSavingWebhook] = useState(false);
+
+  useEffect(() => {
+    if (categoryCodes.length > 0 && !categoryCodes.includes(previewCat)) {
+      setPreviewCat(categoryCodes[0]);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [categoryData, previewCat]);
 
   const { data, isLoading } = useQuery({
     queryKey: ['settings'],
@@ -73,10 +86,10 @@ export function SettingsPage() {
   }, [data]);
 
   const formatErrors: string[] = [];
-  if (!format.includes('{CAT}')) formatErrors.push('Format wajib mengandung {CAT}');
-  if (!format.includes('{SEQ')) formatErrors.push('Format wajib mengandung {SEQ:N}');
+  if (!format.includes('{CAT}')) formatErrors.push('Format must include {CAT}');
+  if (!format.includes('{SEQ')) formatErrors.push('Format must include {SEQ:N}');
   const tokensValid = (format.match(/\{[^}]*\}/g) || []).every((t) => /^\{(CAT|YYYY|YY|MM|DD|SEQ(:\d+)?)\}$/.test(t));
-  if (!tokensValid) formatErrors.push('Terdapat token tidak dikenal');
+  if (!tokensValid) formatErrors.push('Unknown token found');
 
   const saveFormat = async () => {
     if (formatErrors.length) {
@@ -86,10 +99,10 @@ export function SettingsPage() {
     setSavingFormat(true);
     try {
       await api.put('/api/settings', { settings: { ticket_id_format: format } });
-      toast.success('Format Ticket ID disimpan');
+      toast.success('Ticket ID format saved');
       queryClient.invalidateQueries({ queryKey: ['settings'] });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan format');
+      toast.error(err instanceof Error ? err.message : 'Failed to save format');
     } finally {
       setSavingFormat(false);
     }
@@ -100,10 +113,10 @@ export function SettingsPage() {
     setSavingSla(true);
     try {
       await api.put('/api/settings/sla', sla);
-      toast.success('Target SLA diperbarui');
+      toast.success('SLA targets updated');
       queryClient.invalidateQueries({ queryKey: ['settings'] });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan SLA');
+      toast.error(err instanceof Error ? err.message : 'Failed to save SLA targets');
     } finally {
       setSavingSla(false);
     }
@@ -113,10 +126,10 @@ export function SettingsPage() {
     setSavingWebhook(true);
     try {
       await api.put('/api/settings', { settings: { webhook_url: webhook.trim() } });
-      toast.success('Webhook disimpan');
+      toast.success('Webhook saved');
       queryClient.invalidateQueries({ queryKey: ['settings'] });
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan webhook');
+      toast.error(err instanceof Error ? err.message : 'Failed to save webhook');
     } finally {
       setSavingWebhook(false);
     }
@@ -125,7 +138,7 @@ export function SettingsPage() {
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
-        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat settings…
+        <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading settings…
       </div>
     );
   }
@@ -137,14 +150,15 @@ export function SettingsPage() {
           <h1 className="flex items-center gap-2 text-base font-semibold">
             <Settings2 className="h-4 w-4 text-primary" /> System Settings
           </h1>
-          <p className="text-[11px] text-muted-foreground">Konfigurasi format tiket, target SLA, registry device, dan webhook alert.</p>
+          <p className="text-[11px] text-muted-foreground">Configure ticket ID format, SLA targets, categories, users, and webhook alerts.</p>
         </div>
 
         <Tabs defaultValue="format">
           <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
             <TabsTrigger value="format"><Hash className="mr-1 h-3 w-3" /> Ticket ID</TabsTrigger>
             <TabsTrigger value="sla"><Timer className="mr-1 h-3 w-3" /> SLA Targets</TabsTrigger>
-            <TabsTrigger value="users"><Users className="mr-1 h-3 w-3" /> Users &amp; Role</TabsTrigger>
+            <TabsTrigger value="categories"><Tag className="mr-1 h-3 w-3" /> Categories</TabsTrigger>
+            <TabsTrigger value="users"><Users className="mr-1 h-3 w-3" /> Users &amp; Roles</TabsTrigger>
             <TabsTrigger value="webhook"><Webhook className="mr-1 h-3 w-3" /> Webhook</TabsTrigger>
           </TabsList>
 
@@ -152,7 +166,7 @@ export function SettingsPage() {
             <Card>
               <CardHeader>
                 <CardTitle>Custom Ticket ID Format</CardTitle>
-                <CardDescription>Gunakan token dinamis. Counter SEQ dijamin atomic &amp; collision-free di PostgreSQL.</CardDescription>
+                <CardDescription>Use dynamic tokens. The SEQ counter is atomic and collision-free in PostgreSQL.</CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="grid gap-1.5">
@@ -176,7 +190,7 @@ export function SettingsPage() {
                     <Select value={previewCat} onValueChange={(v) => setPreviewCat(v as Category)}>
                       <SelectTrigger className="h-11 w-[110px] text-sm"><SelectValue /></SelectTrigger>
                       <SelectContent>
-                        {(['INC', 'ISR', 'CRQ', 'ACT'] as Category[]).map((c) => (
+                        {categoryCodes.map((c) => (
                           <SelectItem key={c} value={c}>{c}</SelectItem>
                         ))}
                       </SelectContent>
@@ -189,7 +203,7 @@ export function SettingsPage() {
                 </div>
                 <div className="flex justify-end">
                   <Button size="sm" onClick={() => void saveFormat()} disabled={savingFormat}>
-                    {savingFormat ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Simpan Format
+                    {savingFormat ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save Format
                   </Button>
                 </div>
               </CardContent>
@@ -199,16 +213,16 @@ export function SettingsPage() {
           <TabsContent value="sla">
             <Card>
               <CardHeader>
-                <CardTitle>Target SLA per Prioritas</CardTitle>
-                <CardDescription>MTTA = waktu acknowledge pertama · Target = active MTTR (exclude pending).</CardDescription>
+                <CardTitle>SLA Targets by Priority</CardTitle>
+                <CardDescription>MTTA = first acknowledgement time · Target = active MTTR (excluding pending).</CardDescription>
               </CardHeader>
               <CardContent className="space-y-2">
                 {sla && (
                   <>
                     <div className="grid grid-cols-[80px_1fr_1fr] gap-2 text-[10px] uppercase tracking-wide text-muted-foreground">
                       <span>Priority</span>
-                      <span>MTTA (menit)</span>
-                      <span>Target MTTR (menit)</span>
+                      <span>MTTA (minutes)</span>
+                      <span>Target MTTR (minutes)</span>
                     </div>
                     {PRIORITIES.map((p) => (
                       <div key={p} className="grid grid-cols-[80px_1fr_1fr] items-center gap-2">
@@ -231,7 +245,7 @@ export function SettingsPage() {
                     ))}
                     <div className="flex justify-end pt-2">
                       <Button size="sm" onClick={() => void saveSla()} disabled={savingSla}>
-                        {savingSla ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Simpan SLA
+                        {savingSla ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save SLA
                       </Button>
                     </div>
                   </>
@@ -245,7 +259,7 @@ export function SettingsPage() {
               <CardHeader>
                 <CardTitle>Webhook Alerts (Telegram / Slack)</CardTitle>
                 <CardDescription>
-                  Payload JSON dikirim pada: pembuatan P1/P2, ISR eksternal, dan peringatan SLA 15 menit.
+                  Payload JSON is sent on: P1/P2 creation, external ISR, and 15-minute SLA warning.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
@@ -266,11 +280,15 @@ export function SettingsPage() {
                 </div>
                 <div className="flex justify-end">
                   <Button size="sm" onClick={() => void saveWebhook()} disabled={savingWebhook}>
-                    {savingWebhook ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Simpan Webhook
+                    {savingWebhook ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />} Save Webhook
                   </Button>
                 </div>
               </CardContent>
             </Card>
+          </TabsContent>
+
+          <TabsContent value="categories">
+            <CategoriesPanel />
           </TabsContent>
 
           <TabsContent value="users">
