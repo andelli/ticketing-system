@@ -1,8 +1,14 @@
 import { clsx, type ClassValue } from 'clsx';
 import { twMerge } from 'tailwind-merge';
+import type { TicketWorker } from './types';
 
 export function cn(...inputs: ClassValue[]) {
   return twMerge(clsx(inputs));
+}
+
+export function workerNames(workers: Pick<TicketWorker, 'user'>[] | undefined, fallback = 'Unassigned') {
+  if (!workers?.length) return fallback;
+  return workers.map((w) => w.user.name).join(', ');
 }
 
 export function formatSeconds(seconds: number): string {
@@ -19,7 +25,7 @@ export function formatMinutes(minutes: number | null | undefined): string {
   if (minutes < 60) return `${Math.round(minutes)}m`;
   const h = Math.floor(minutes / 60);
   const m = Math.round(minutes % 60);
-  return m > 0 ? `${h}j ${m}m` : `${h}j`;
+  return m > 0 ? `${h}h ${m}m` : `${h}h`;
 }
 
 export function formatRelative(iso: string | null | undefined): string {
@@ -28,18 +34,18 @@ export function formatRelative(iso: string | null | undefined): string {
   const diff = Date.now() - d;
   const abs = Math.abs(diff);
   const mins = Math.round(abs / 60000);
-  if (mins < 1) return 'baru saja';
-  if (mins < 60) return `${mins}m lalu`;
+  if (mins < 1) return 'just now';
+  if (mins < 60) return `${mins}m ago`;
   const hours = Math.round(mins / 60);
-  if (hours < 24) return `${hours}j lalu`;
+  if (hours < 24) return `${hours}h ago`;
   const days = Math.round(hours / 24);
-  if (days < 30) return `${days}h lalu`;
-  return new Date(iso).toLocaleDateString('id-ID');
+  if (days < 30) return `${days}d ago`;
+  return new Date(iso).toLocaleDateString('en-US');
 }
 
 export function formatDateTime(iso: string | null | undefined): string {
   if (!iso) return '-';
-  return new Date(iso).toLocaleString('id-ID', {
+  return new Date(iso).toLocaleString('en-US', {
     day: '2-digit',
     month: 'short',
     year: 'numeric',

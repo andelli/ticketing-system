@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Loader2, Paperclip, Plus } from 'lucide-react';
 import { toast } from 'sonner';
@@ -11,6 +11,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { AttachmentPill } from '@/components/AttachmentViewer';
 import { api, uploadFiles } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useCategories } from '@/hooks/useCategories';
 import type { Category, Priority, Ticket } from '@/lib/types';
 
 interface NewTicketDialogProps {
@@ -39,12 +40,25 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
     complexityWeight: '3',
   });
 
+  const { data: categoryData } = useCategories();
+  const categories = (categoryData?.categories ?? []).filter((c) => c.active);
+  const selectedCategory = categories.find((c) => c.code === form.category);
+  const requiresReference = selectedCategory?.requiresReference ?? false;
+  const requiresApproval = selectedCategory?.requiresApproval ?? false;
+
+  useEffect(() => {
+    if (open && categories.length > 0 && !categories.some((c) => c.code === form.category)) {
+      setForm((f) => ({ ...f, category: categories[0].code }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, categoryData, form.category]);
+
   const set = (k: keyof typeof form) => (e: React.ChangeEvent<HTMLInputElement | HTMLTextAreaElement>) =>
     setForm((f) => ({ ...f, [k]: e.target.value }));
 
   const reset = () =>
     setForm({
-      category: 'INC',
+      category: categories[0]?.code ?? 'INC',
       priority: 'P3',
       title: '',
       description: '',
@@ -61,7 +75,7 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
       const uploaded = await uploadFiles(Array.from(files));
       setAttachments((prev) => [...prev, ...uploaded]);
     } catch {
-      toast.error('Gagal upload lampiran');
+      toast.error('Failed to upload attachments');
     } finally {
       setUploading(false);
     }
@@ -77,11 +91,11 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
 
   const submit = async () => {
     if (!form.title.trim() || !form.description.trim()) {
-      toast.error('Judul dan deskripsi wajib diisi');
+      toast.error('Title and description are required');
       return;
     }
-    if (form.category === 'INC' && !form.customerServiceId.trim() && !form.helpdeskTicketId.trim()) {
-      toast.error('Isi minimal salah satu: Customer Service ID atau Helpdesk Ticket ID');
+    if (requiresReference && !form.customerServiceId.trim() && !form.helpdeskTicketId.trim()) {
+      toast.error('Provide at least one: Customer Service ID or Helpdesk Ticket ID');
       return;
     }
     setSubmitting(true);
@@ -91,7 +105,7 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
         complexityWeight: Number(form.complexityWeight),
         attachmentIds: attachments.map((a) => a.id),
       });
-      toast.success(`Tiket dibuat: ${res.ticket.ticketId}`);
+      toast.success(`Ticket created: ${res.ticket.ticketId}`);
       queryClient.invalidateQueries({ queryKey: ['tickets'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       reset();
@@ -99,40 +113,41 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
       onOpenChange(false);
       onCreated?.(res.ticket);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal membuat tiket');
+      toast.error(err instanceof Error ? err.message : 'Failed to create ticket');
     } finally {
       setSubmitting(false);
     }
   };
 
-  const approvalHint = form.category !== 'INC';
+  const approvalHint = requiresApproval;
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-2xl">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            <Plus className="h-4 w-4" /> Buat Tiket Baru
+            <Plus className="h-4 w-4" /> Create New Ticket
           </DialogTitle>
-          <DialogDescription>Log eskalasi Helpdesk (INC) atau pekerjaan internal (ISR/CRQ/ACT).</DialogDescription>
+          <DialogDescription>Log a Helpdesk escalation or internal work item.</DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-3">
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
             <div className="grid gap-1.5">
-              <Label>Kategori</Label>
+              <Label>Category</Label>
               <Select value={form.category} onValueChange={(v) => setForm((f) => ({ ...f, category: v as Category }))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="INC">INC · Incident (Helpdesk)</SelectItem>
-                  <SelectItem value="ISR">ISR · Internal Service Request</SelectItem>
-                  <SelectItem value="CRQ">CRQ · Change Request</SelectItem>
-                  <SelectItem value="ACT">ACT · Proactive Work</SelectItem>
+                  {categories.map((c) => (
+                    <SelectItem key={c.code} value={c.code}>
+                      {c.code} · {c.name}
+                    </SelectItem>
+                  ))}
                 </SelectContent>
               </Select>
             </div>
             <div className="grid gap-1.5">
-              <Label>Prioritas</Label>
+              <Label>Priority</Label>
               <Select value={form.priority} onValueChange={(v) => setForm((f) => ({ ...f, priority: v as Priority }))}>
                 <SelectTrigger><SelectValue /></SelectTrigger>
                 <SelectContent>
@@ -156,34 +171,29 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
             </div>
           </div>
 
-          {form.category === 'INC' && (
-            <div className="grid grid-cols-1 gap-3 rounded-md border border-rose-200 bg-rose-50 p-2.5 dark:border-rose-500/30 dark:bg-rose-500/10 sm:grid-cols-2">
+          {requiresReference && (
+            <div className="grid grid-cols-1 gap-3 rounded-md border border-border bg-surface p-2.5 sm:grid-cols-2">
               <div className="grid gap-1.5">
                 <Label>Customer Service ID</Label>
-                <Input className="font-mono" value={form.customerServiceId} onChange={set('customerServiceId')} placeholder="Nomor Service ID" />
+                <Input className="font-mono" value={form.customerServiceId} onChange={set('customerServiceId')} placeholder="Service ID number" />
               </div>
               <div className="grid gap-1.5">
                 <Label>Helpdesk Ticket ID</Label>
-                <Input className="font-mono" value={form.helpdeskTicketId} onChange={set('helpdeskTicketId')} placeholder="Nomor tiket Helpdesk" />
+                <Input className="font-mono" value={form.helpdeskTicketId} onChange={set('helpdeskTicketId')} placeholder="Helpdesk ticket number" />
               </div>
               <p className="col-span-full text-[10px] text-muted-foreground">
-                Minimal salah satu referensi wajib diisi.
+                At least one reference is required.
               </p>
             </div>
           )}
 
           <div className="grid gap-1.5">
-            <Label>Judul *</Label>
+            <Label>Title *</Label>
             <Input value={form.title} onChange={set('title')} placeholder="BGP session down ke upstream AS7713" />
           </div>
           <div className="grid gap-1.5">
-            <Label>Deskripsi *</Label>
-            <Textarea value={form.description} onChange={set('description')} onPaste={handlePaste} placeholder="Dampak, gejala, langkah awal, dan ekspektasi. (Paste screenshot dengan Ctrl+V)" className="min-h-[70px]" />
-          </div>
-
-          <div className="grid gap-1.5">
-            <Label>Requester</Label>
-            <Input value={form.requesterName} onChange={set('requesterName')} />
+            <Label>Description *</Label>
+            <Textarea value={form.description} onChange={set('description')} onPaste={handlePaste} placeholder="Impact, symptoms, initial steps, and expectations. (Paste a screenshot with Ctrl+V)" className="min-h-[70px]" />
           </div>
 
           <div
@@ -196,7 +206,7 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
             onPaste={handlePaste}
           >
             <div className="flex items-center gap-2 text-xs text-muted-foreground">
-              <Paperclip className="h-3.5 w-3.5" /> Lampiran — drag &amp; drop, pilih file, atau paste screenshot (Ctrl+V)
+              <Paperclip className="h-3.5 w-3.5" /> Attachments — drag &amp; drop, choose files, or paste a screenshot (Ctrl+V)
               <input
                 ref={fileRef}
                 type="file"
@@ -209,7 +219,7 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
                 }}
               />
               <Button type="button" size="xs" variant="outline" className="ml-auto" onClick={() => fileRef.current?.click()} disabled={uploading}>
-                {uploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Paperclip className="h-3 w-3" />} Pilih
+                {uploading ? <Loader2 className="h-3 w-3 animate-spin" /> : <Paperclip className="h-3 w-3" />} Choose
               </Button>
             </div>
             {attachments.length > 0 && (
@@ -223,16 +233,16 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
 
           {approvalHint && (
             <p className="rounded border border-amber-200 bg-amber-50 px-2.5 py-1.5 text-[11px] text-amber-700 dark:border-amber-500/30 dark:bg-amber-500/10 dark:text-amber-300">
-              Tiket {form.category} akan berstatus <span className="font-mono">PENDING_APPROVAL</span> dan tidak dapat
-              dikerjakan sebelum disetujui MANAGER.
+              Ticket {form.category} will be <span className="font-mono">PENDING_APPROVAL</span> and cannot
+              be worked on before MANAGER approval.
             </p>
           )}
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Batal</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button onClick={() => void submit()} disabled={submitting || uploading}>
-            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Buat Tiket
+            {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />} Create Ticket
           </Button>
         </DialogFooter>
       </DialogContent>

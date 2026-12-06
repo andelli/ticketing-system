@@ -1,4 +1,4 @@
-import type { Category, Priority, Ticket } from '@prisma/client';
+import type { Priority, Ticket } from '@prisma/client';
 import { prisma } from '../prisma.js';
 
 export interface SlaTarget {
@@ -14,12 +14,6 @@ export const DEFAULT_SLA_TARGETS: SlaTargets = {
   P3: { mttaMinutes: 120, targetMinutes: 1440 },
   P4: { mttaMinutes: 240, targetMinutes: 4320 },
 };
-
-export const APPROVAL_CATEGORIES: Category[] = ['ISR', 'CRQ', 'ACT'];
-
-export function approvalRequired(category: Category): boolean {
-  return APPROVAL_CATEGORIES.includes(category);
-}
 
 export async function getSlaTargets(): Promise<SlaTargets> {
   const setting = await prisma.setting.findUnique({ where: { key: 'sla_targets' } });

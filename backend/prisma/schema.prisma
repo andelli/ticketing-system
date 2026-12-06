@@ -12,13 +12,6 @@ enum Role {
   MANAGER
 }
 
-enum Category {
-  INC
-  ISR
-  CRQ
-  ACT
-}
-
 enum Priority {
   P1
   P2
@@ -60,7 +53,7 @@ model User {
   updatedAt     DateTime @updatedAt
 
   createdTickets  Ticket[]        @relation("CreatedTickets")
-  assignedTickets Ticket[]        @relation("AssignedTickets")
+  workingTickets  TicketWorker[]
   weightOverrides Ticket[]        @relation("WeightOverride")
   worklogs        Worklog[]
   auditLogs       AuditLog[]
@@ -72,6 +65,21 @@ model Setting {
   key       String   @id
   value     String
   updatedAt DateTime @updatedAt
+}
+
+model TicketCategory {
+  code              String   @id
+  name              String
+  color             String   @default("blue")
+  description       String?
+  active            Boolean  @default(true)
+  sortOrder         Int      @default(0)
+  requiresApproval  Boolean  @default(false)
+  requiresReference Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  @@index([active, sortOrder])
 }
 
 model TicketSequence {
@@ -87,7 +95,7 @@ model TicketSequence {
 model Ticket {
   id                 String         @id @default(cuid())
   ticketId           String         @unique
-  category           Category
+  category           String
   priority           Priority
   title              String
   description        String
@@ -102,13 +110,10 @@ model Ticket {
   createdById String?
   createdBy   User?   @relation("CreatedTickets", fields: [createdById], references: [id])
 
-  assignedToId String?
-  assignedTo   User?   @relation("AssignedTickets", fields: [assignedToId], references: [id])
-
   helpdeskTicketId String?
   customerServiceId String?
+  workOrderNumber   String?
   circuitId         String?
-  ipPrefix          String?
 
   complexityWeight     Int     @default(3)
   finalWeight          Int?
@@ -144,14 +149,25 @@ model Ticket {
   updatedAt      DateTime @updatedAt
 
   worklogs    Worklog[]
+  workers     TicketWorker[]
   attachments Attachment[]
   pendingLogs PendingLog[]
   auditLogs   AuditLog[]
   @@index([category, status])
-  @@index([assignedToId])
   @@index([status])
   @@index([priority])
   @@index([createdAt])
+}
+
+model TicketWorker {
+  ticketId  String
+  ticket    Ticket   @relation(fields: [ticketId], references: [id], onDelete: Cascade)
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+
+  @@id([ticketId, userId])
+  @@index([userId])
 }
 
 model Worklog {

@@ -28,11 +28,11 @@ interface ComposerProps {
 
 export function Composer({
   onSubmit,
-  placeholder = 'Tulis update teknis, temuan, atau langkah perbaikan… (paste screenshot dengan Ctrl+V)',
+  placeholder = 'Write a technical update, finding, or remediation step… (paste a screenshot with Ctrl+V)',
   allowPublicToggle = true,
   publicDefault = false,
   className,
-  submitLabel = 'Kirim Update',
+  submitLabel = 'Send Update',
 }: ComposerProps) {
   const [body, setBody] = useState('');
   const [isPublic, setIsPublic] = useState(publicDefault);
@@ -47,7 +47,7 @@ export function Composer({
     if (!list.length) return;
     const oversized = list.find((f) => f.size > MAX_SIZE);
     if (oversized) {
-      toast.error(`File ${oversized.name} melebihi 25MB`);
+      toast.error(`File ${oversized.name} exceeds 25MB`);
       return;
     }
     setUploading(true);
@@ -55,7 +55,7 @@ export function Composer({
       const uploaded = await uploadFiles(list);
       setAttachments((prev) => [...prev, ...uploaded]);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal upload file');
+      toast.error(err instanceof Error ? err.message : 'Failed to upload file');
     } finally {
       setUploading(false);
     }
@@ -71,7 +71,7 @@ export function Composer({
 
   const submit = async () => {
     if (!body.trim() && attachments.length === 0) {
-      toast.error('Tulis pesan atau lampirkan file');
+      toast.error('Write a message or attach a file');
       return;
     }
     setSubmitting(true);
@@ -80,7 +80,7 @@ export function Composer({
       setBody('');
       setAttachments([]);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal mengirim update');
+      toast.error(err instanceof Error ? err.message : 'Failed to send update');
     } finally {
       setSubmitting(false);
     }
@@ -139,7 +139,7 @@ export function Composer({
             e.target.value = '';
           }}
         />
-        <Button type="button" variant="ghost" size="iconSm" onClick={() => inputRef.current?.click()} title="Lampirkan file">
+        <Button type="button" variant="ghost" size="iconSm" onClick={() => inputRef.current?.click()} title="Attach file">
           {uploading ? <Loader2 className="h-4 w-4 animate-spin" /> : <Paperclip className="h-4 w-4" />}
         </Button>
 
@@ -153,15 +153,15 @@ export function Composer({
                 ? 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/10 dark:text-sky-300'
                 : 'border-border bg-background text-muted-foreground hover:text-foreground',
             )}
-            title="Update publik akan terlihat di portal pelacakan eksternal"
+            title="Public updates are visible on the external tracking portal"
           >
             {isPublic ? <Globe className="h-3 w-3" /> : <Lock className="h-3 w-3" />}
-            {isPublic ? 'Update Publik' : 'Internal'}
+            {isPublic ? 'Public Update' : 'Internal'}
           </button>
         )}
 
         <span className="ml-auto hidden text-[10px] text-muted-foreground sm:inline">
-          Ctrl+V screenshot · Ctrl+Enter kirim
+          Ctrl+V screenshot · Ctrl+Enter send
         </span>
         <Button type="button" size="sm" onClick={() => void submit()} disabled={submitting || uploading}>
           {submitting ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Send className="h-3.5 w-3.5" />}

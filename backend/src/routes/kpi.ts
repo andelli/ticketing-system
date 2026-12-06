@@ -10,7 +10,7 @@ export async function kpiRoutes(app: FastifyInstance) {
     try {
       range = parseRange(q.date_from, q.date_to);
     } catch {
-      throw badRequest('Rentang tanggal tidak valid');
+      throw badRequest('Invalid date range');
     }
     return computeKpis(range);
   });
@@ -22,7 +22,7 @@ export async function kpiRoutes(app: FastifyInstance) {
     try {
       range = parseRange(q.date_from, q.date_to);
     } catch {
-      throw badRequest('Rentang tanggal tidak valid');
+      throw badRequest('Invalid date range');
     }
     const kpi = await computeKpis(range);
     const { buffer, contentType } = await exportKpi(kpi, format);

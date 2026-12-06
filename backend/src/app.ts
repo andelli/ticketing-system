@@ -14,7 +14,9 @@ import { uploadRoutes } from './routes/uploads.js';
 import { ticketRoutes } from './routes/tickets.js';
 import { kpiRoutes } from './routes/kpi.js';
 import { dashboardRoutes } from './routes/dashboard.js';
+import { overviewRoutes } from './routes/overview.js';
 import { settingsRoutes } from './routes/settings.js';
+import { categoryRoutes } from './routes/categories.js';
 import { userRoutes } from './routes/users.js';
 import { eventRoutes } from './routes/events.js';
 import { sseClientCount } from './lib/events.js';
@@ -57,20 +59,20 @@ export async function buildApp(): Promise<FastifyInstance> {
       const q = request.query as Record<string, unknown>;
       if (typeof q?.token === 'string') token = q.token;
     }
-    if (!token) throw unauthorized('Token tidak ditemukan');
+    if (!token) throw unauthorized('Token not found');
     let userId: string;
     try {
       const payload = app.jwt.verify(token) as { sub: string };
       userId = payload.sub;
     } catch {
-      throw unauthorized('Sesi tidak valid atau kedaluwarsa');
+      throw unauthorized('Session is invalid or expired');
     }
 
     const dbUser = await prisma.user.findUnique({
       where: { id: userId },
       select: { id: true, name: true, email: true, role: true, active: true },
     });
-    if (!dbUser || !dbUser.active) throw unauthorized('Akun tidak aktif atau tidak ditemukan');
+    if (!dbUser || !dbUser.active) throw unauthorized('Account is inactive or not found');
 
     request.user = {
       sub: dbUser.id,
@@ -81,7 +83,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   app.decorate('requireManager', async (request) => {
-    if (request.user?.role !== 'MANAGER') throw forbidden('Akses khusus MANAGER');
+    if (request.user?.role !== 'MANAGER') throw forbidden('MANAGER access only');
   });
 
   app.setErrorHandler((error, _request, reply) => {
@@ -90,17 +92,17 @@ export async function buildApp(): Promise<FastifyInstance> {
     }
     const e = error as { statusCode?: number; code?: string; message?: string };
     if (e.code === 'FST_REQ_FILE_TOO_LARGE') {
-      return reply.code(413).send({ error: 'Ukuran file melebihi batas' });
+      return reply.code(413).send({ error: 'File size exceeds the limit' });
     }
     if (e.statusCode && e.statusCode < 500) {
-      return reply.code(e.statusCode).send({ error: e.message || 'Permintaan tidak valid' });
+      return reply.code(e.statusCode).send({ error: e.message || 'Invalid request' });
     }
     app.log.error(error);
-    return reply.code(500).send({ error: 'Terjadi kesalahan pada server' });
+    return reply.code(500).send({ error: 'Internal server error' });
   });
 
   app.setNotFoundHandler((_request, reply) => {
-    reply.code(404).send({ error: 'Endpoint tidak ditemukan' });
+    reply.code(404).send({ error: 'Endpoint not found' });
   });
 
   app.get('/api/health', async () => ({
@@ -116,7 +118,9 @@ export async function buildApp(): Promise<FastifyInstance> {
   await app.register(ticketRoutes, { prefix: '/api/tickets' });
   await app.register(kpiRoutes, { prefix: '/api/kpi' });
   await app.register(dashboardRoutes, { prefix: '/api/dashboard' });
+  await app.register(overviewRoutes, { prefix: '/api/overview' });
   await app.register(settingsRoutes, { prefix: '/api/settings' });
+  await app.register(categoryRoutes, { prefix: '/api/categories' });
   await app.register(userRoutes, { prefix: '/api/users' });
   await app.register(eventRoutes, { prefix: '/api' });
 

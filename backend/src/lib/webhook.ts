@@ -7,10 +7,10 @@ export type WebhookEvent =
   | 'ticket.reopened';
 
 const eventLabels: Record<WebhookEvent, string> = {
-  'ticket.created.p1p2': 'P1/P2 Ticket Baru',
-  'ticket.created.external_isr': 'ISR Eksternal Baru',
-  'sla.breach_warning': 'Peringatan SLA (15 menit)',
-  'ticket.reopened': 'Tiket Dibuka Ulang',
+  'ticket.created.p1p2': 'New P1/P2 Ticket',
+  'ticket.created.external_isr': 'New External ISR',
+  'sla.breach_warning': 'SLA Warning (15 minutes)',
+  'ticket.reopened': 'Ticket Reopened',
 };
 
 export async function sendWebhook(event: WebhookEvent, payload: Record<string, unknown>) {

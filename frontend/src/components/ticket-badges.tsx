@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Badge } from '@/components/ui/badge';
+import { useCategoryMap } from '@/hooks/useCategories';
 import { cn, formatSeconds } from '@/lib/utils';
 import type { ApprovalStatus, Category, Priority, Ticket, TicketStatus } from '@/lib/types';
 
@@ -61,16 +62,19 @@ export function StatusBadge({ status, className }: { status: TicketStatus; class
   );
 }
 
-const categoryStyles: Record<Category, string> = {
-  INC: 'border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-500/30 dark:bg-rose-500/15 dark:text-rose-300',
-  ISR: 'border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-500/30 dark:bg-sky-500/15 dark:text-sky-300',
-  CRQ: 'border-violet-200 bg-violet-50 text-violet-700 dark:border-violet-500/30 dark:bg-violet-500/15 dark:text-violet-300',
-  ACT: 'border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-500/30 dark:bg-emerald-500/15 dark:text-emerald-300',
-};
-
 export function CategoryBadge({ category, className }: { category: Category; className?: string }) {
+  const { map } = useCategoryMap();
+  const config = map.get(category);
+  const color = config?.color ?? 'slate';
   return (
-    <span className={cn('inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold', categoryStyles[category], className)}>
+    <span
+      title={config?.name}
+      className={cn(
+        'inline-flex items-center rounded border px-1.5 py-0.5 font-mono text-[11px] font-semibold',
+        `border-${color}-200 bg-${color}-50 text-${color}-700 dark:border-${color}-800 dark:bg-${color}-950 dark:text-${color}-200`,
+        className,
+      )}
+    >
       {category}
     </span>
   );
@@ -80,7 +84,7 @@ export function ApprovalBadge({ status }: { status: ApprovalStatus }) {
   if (status === 'NOT_REQUIRED') return null;
   const map: Record<ApprovalStatus, { label: string; variant: 'success' | 'warning' | 'destructive' | 'muted' }> = {
     NOT_REQUIRED: { label: '—', variant: 'muted' },
-    PENDING_APPROVAL: { label: 'Menunggu Approval', variant: 'warning' },
+    PENDING_APPROVAL: { label: 'Pending Approval', variant: 'warning' },
     APPROVED: { label: 'Approved', variant: 'success' },
     REJECTED: { label: 'Rejected', variant: 'destructive' },
   };

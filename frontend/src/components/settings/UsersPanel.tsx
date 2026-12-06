@@ -66,6 +66,7 @@ export function UsersPanel() {
   const invalidate = () => {
     queryClient.invalidateQueries({ queryKey: ['users'] });
     queryClient.invalidateQueries({ queryKey: ['engineers'] });
+    queryClient.invalidateQueries({ queryKey: ['staff'] });
   };
 
   const openCreate = () => {
@@ -89,15 +90,15 @@ export function UsersPanel() {
 
   const save = async () => {
     if (!form.name.trim() || !form.email.trim()) {
-      toast.error('Nama dan email wajib diisi');
+      toast.error('Name and email are required');
       return;
     }
     if (!editing && form.password.length < 6) {
-      toast.error('Password minimal 6 karakter');
+      toast.error('Password must be at least 6 characters');
       return;
     }
     if (form.password && form.password.length < 6) {
-      toast.error('Password minimal 6 karakter');
+      toast.error('Password must be at least 6 characters');
       return;
     }
     setSaving(true);
@@ -113,15 +114,15 @@ export function UsersPanel() {
 
       if (editing) {
         await api.put(`/api/users/${editing.id}`, body);
-        toast.success('User diperbarui');
+        toast.success('User updated');
       } else {
         await api.post('/api/users', body);
-        toast.success('User baru dibuat');
+        toast.success('User created');
       }
       invalidate();
       setOpen(false);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal menyimpan user');
+      toast.error(err instanceof Error ? err.message : 'Failed to save user');
     } finally {
       setSaving(false);
     }
@@ -129,16 +130,16 @@ export function UsersPanel() {
 
   const toggleActive = async (u: ManagedUser) => {
     if (u.id === me?.id) {
-      toast.error('Tidak dapat menonaktifkan akun sendiri');
+      toast.error('You cannot deactivate your own account');
       return;
     }
-    if (u.active && !window.confirm(`Nonaktifkan user ${u.name}?`)) return;
+    if (u.active && !window.confirm(`Deactivate user ${u.name}?`)) return;
     try {
       await api.put(`/api/users/${u.id}`, { active: !u.active });
-      toast.success(u.active ? 'User dinonaktifkan' : 'User diaktifkan');
+      toast.success(u.active ? 'User deactivated' : 'User activated');
       invalidate();
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal mengubah status user');
+      toast.error(err instanceof Error ? err.message : 'Failed to change user status');
     }
   };
 
@@ -148,13 +149,13 @@ export function UsersPanel() {
     <Card>
       <CardHeader className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <CardTitle>Pengguna &amp; Role</CardTitle>
+          <CardTitle>Users &amp; Roles</CardTitle>
           <CardDescription>
-            Kelola akun staff NOC, role ENGINEER/MANAGER, divisi, dan reset password.
+            Manage NOC staff accounts, ENGINEER/MANAGER roles, divisions, and password resets.
           </CardDescription>
         </div>
         <Button onClick={openCreate} className="w-full sm:w-auto">
-          <Plus className="h-4 w-4" /> Tambah User
+          <Plus className="h-4 w-4" /> Add User
         </Button>
       </CardHeader>
       <CardContent className="space-y-3">
@@ -163,18 +164,18 @@ export function UsersPanel() {
           <Input
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Cari nama, email, atau divisi…"
+            placeholder="Search name, email, or division…"
             className="h-11 pl-9"
           />
         </div>
 
         {isLoading ? (
           <div className="flex items-center justify-center py-10 text-sm text-muted-foreground">
-            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Memuat user…
+            <Loader2 className="mr-2 h-4 w-4 animate-spin" /> Loading users…
           </div>
         ) : filtered.length === 0 ? (
           <div className="flex flex-col items-center justify-center gap-1 py-10 text-sm text-muted-foreground">
-            <Users className="h-6 w-6" /> Tidak ada user yang cocok.
+            <Users className="h-6 w-6" /> No matching users.
           </div>
         ) : (
           <div className="divide-y divide-border rounded-md border border-border">
@@ -189,7 +190,7 @@ export function UsersPanel() {
                     <div className="min-w-0">
                       <div className="flex items-center gap-1.5">
                         <span className="truncate text-sm font-medium">{u.name}</span>
-                        {self && <Badge variant="outline" className="text-[9px]">Anda</Badge>}
+                        {self && <Badge variant="outline" className="text-[9px]">You</Badge>}
                       </div>
                       <div className="truncate font-mono text-[11px] text-muted-foreground">{u.email}</div>
                     </div>
@@ -197,10 +198,10 @@ export function UsersPanel() {
 
                   <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
                     <Badge variant={u.role === 'MANAGER' ? 'purple' : 'info'}>{u.role}</Badge>
-                    <Badge variant={u.active ? 'success' : 'muted'}>{u.active ? 'Aktif' : 'Nonaktif'}</Badge>
+                    <Badge variant={u.active ? 'success' : 'muted'}>{u.active ? 'Active' : 'Inactive'}</Badge>
                     <span className="text-[11px] text-muted-foreground">{u.division ?? '—'}</span>
                     <span className="text-[11px] text-muted-foreground">
-                      · {u._count?.assignedTickets ?? 0} tiket
+                      · {u._count?.workingTickets ?? 0} tickets
                     </span>
                     <div className="ml-auto flex items-center gap-1">
                       <Button variant="ghost" size="iconSm" onClick={() => openEdit(u)} title="Edit user">
@@ -211,7 +212,7 @@ export function UsersPanel() {
                         size="iconSm"
                         onClick={() => void toggleActive(u)}
                         disabled={self}
-                        title={u.active ? 'Nonaktifkan' : 'Aktifkan'}
+                        title={u.active ? 'Deactivate' : 'Activate'}
                         className={u.active ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'}
                       >
                         {u.active ? <UserX className="h-3.5 w-3.5" /> : <UserCheck className="h-3.5 w-3.5" />}
@@ -228,16 +229,16 @@ export function UsersPanel() {
       <Dialog open={open} onOpenChange={setOpen}>
         <DialogContent className="max-w-lg">
           <DialogHeader>
-            <DialogTitle>{editing ? 'Edit User' : 'Tambah User'}</DialogTitle>
+            <DialogTitle>{editing ? 'Edit User' : 'Add User'}</DialogTitle>
             <DialogDescription>
-              {editing ? 'Perbarui data, role, atau reset password user.' : 'Buat akun staff NOC baru.'}
+              {editing ? 'Update user details, role, or reset password.' : 'Create a new NOC staff account.'}
             </DialogDescription>
           </DialogHeader>
 
           <div className="grid gap-3">
             <div className="grid gap-1.5">
-              <Label>Nama *</Label>
-              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Nama lengkap" />
+              <Label>Name *</Label>
+              <Input value={form.name} onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))} placeholder="Full name" />
             </div>
             <div className="grid gap-1.5">
               <Label>Email *</Label>
@@ -245,17 +246,17 @@ export function UsersPanel() {
                 type="email"
                 value={form.email}
                 onChange={(e) => setForm((f) => ({ ...f, email: e.target.value }))}
-                placeholder="nama@ipcore.local"
+                placeholder="name@ipcore.local"
               />
             </div>
             <div className="grid gap-1.5">
-              <Label>{editing ? 'Reset Password (opsional)' : 'Password *'}</Label>
+              <Label>{editing ? 'Reset Password (optional)' : 'Password *'}</Label>
               <Input
                 type="password"
                 autoComplete="new-password"
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                placeholder={editing ? 'Kosongkan jika tidak diubah' : 'Minimal 6 karakter'}
+                placeholder={editing ? 'Leave blank to keep unchanged' : 'At least 6 characters'}
               />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -272,10 +273,10 @@ export function UsersPanel() {
                     <SelectItem value="MANAGER">MANAGER · IP Core Lead</SelectItem>
                   </SelectContent>
                 </Select>
-                {isSelf && <p className="text-[10px] text-muted-foreground">Role akun sendiri tidak dapat diturunkan.</p>}
+                {isSelf && <p className="text-[10px] text-muted-foreground">You cannot change your own role.</p>}
               </div>
               <div className="grid gap-1.5">
-                <Label>Divisi</Label>
+                <Label>Division</Label>
                 <Select value={form.division} onValueChange={(v) => setForm((f) => ({ ...f, division: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
@@ -290,9 +291,9 @@ export function UsersPanel() {
             {editing && (
               <div className="flex items-center justify-between rounded-md border border-border px-3 py-2">
                 <div>
-                  <div className="text-sm font-medium">Status Akun</div>
+                  <div className="text-sm font-medium">Account Status</div>
                   <div className="text-[11px] text-muted-foreground">
-                    User nonaktif tidak bisa login, tetapi riwayat tiket tetap tersimpan.
+                    Inactive users cannot sign in, but their ticket history is preserved.
                   </div>
                 </div>
                 <Switch
@@ -305,10 +306,10 @@ export function UsersPanel() {
           </div>
 
           <DialogFooter>
-            <Button variant="outline" onClick={() => setOpen(false)}>Batal</Button>
+            <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button onClick={() => void save()} disabled={saving}>
               {saving ? <Loader2 className="h-4 w-4 animate-spin" /> : null}
-              {editing ? 'Simpan Perubahan' : 'Buat User'}
+              {editing ? 'Save Changes' : 'Create User'}
             </Button>
           </DialogFooter>
         </DialogContent>

@@ -1,8 +1,8 @@
-import type { ApprovalStatus, Category, Prisma, Priority, Role, Ticket } from '@prisma/client';
+import type { ApprovalStatus, Prisma, Priority, Role, Ticket } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { badRequest, forbidden, notFound } from '../lib/errors.js';
 import { generateTicketId, getTicketIdFormat } from '../lib/ticketId.js';
-import { approvalRequired, getSlaTargets, activeWorkSecondsOf, pendingSecondsOf, slaSnapshot } from '../lib/sla.js';
+import { getSlaTargets, activeWorkSecondsOf, pendingSecondsOf, slaSnapshot } from '../lib/sla.js';
 import { writeAudit } from '../lib/audit.js';
 import { broadcast } from '../lib/events.js';
 import { sendWebhook } from '../lib/webhook.js';
@@ -14,7 +14,7 @@ export interface Actor {
 }
 
 export interface CreateTicketInput {
-  category: Category;
+  category: string;
   priority: Priority;
   title: string;
   description: string;
@@ -23,8 +23,8 @@ export interface CreateTicketInput {
   requesterEmail?: string | null;
   helpdeskTicketId?: string | null;
   customerServiceId?: string | null;
+  workOrderNumber?: string | null;
   circuitId?: string | null;
-  ipPrefix?: string | null;
   complexityWeight?: number;
   attachmentIds?: string[];
   isExternalRequest?: boolean;
@@ -33,18 +33,19 @@ export interface CreateTicketInput {
 
 export function validateComplexity(weight: number | undefined | null): number {
   const w = weight ?? 3;
-  if (![1, 3, 5].includes(w)) throw badRequest('complexity_weight harus 1, 3, atau 5');
+  if (![1, 3, 5].includes(w)) throw badRequest('complexity_weight must be 1, 3, or 5');
   return w;
 }
 
 export async function createTicket(input: CreateTicketInput, actor: Actor | null): Promise<Ticket> {
-  if (!input.title?.trim()) throw badRequest('Judul tiket wajib diisi');
-  if (!input.description?.trim()) throw badRequest('Deskripsi tiket wajib diisi');
+  if (!input.title?.trim()) throw badRequest('Ticket title is required');
+  if (!input.description?.trim()) throw badRequest('Ticket description is required');
 
-  if (input.category === 'INC') {
-    if (!input.customerServiceId?.trim() && !input.helpdeskTicketId?.trim()) {
-      throw badRequest('Customer Service ID atau Helpdesk Ticket ID wajib diisi untuk tiket INC');
-    }
+  const category = await prisma.ticketCategory.findUnique({ where: { code: input.category } });
+  if (!category || !category.active) throw badRequest('Ticket category is invalid or inactive');
+
+  if (category.requiresReference && !input.customerServiceId?.trim() && !input.helpdeskTicketId?.trim()) {
+    throw badRequest(`Ticket ${category.name} requires a Customer Service ID or Helpdesk Ticket ID`);
   }
 
   const format = await getTicketIdFormat();
@@ -54,7 +55,7 @@ export async function createTicket(input: CreateTicketInput, actor: Actor | null
   const ticketId = await generateTicketId(input.category, format, now);
 
   let approvalStatus: ApprovalStatus = 'NOT_REQUIRED';
-  if (approvalRequired(input.category)) {
+  if (category.requiresApproval) {
     approvalStatus = actor?.role === 'MANAGER' ? 'APPROVED' : 'PENDING_APPROVAL';
   }
 
@@ -78,8 +79,8 @@ export async function createTicket(input: CreateTicketInput, actor: Actor | null
       createdById: actor?.id ?? null,
       helpdeskTicketId: input.helpdeskTicketId ?? null,
       customerServiceId: input.customerServiceId ?? null,
+      workOrderNumber: input.workOrderNumber ?? null,
       circuitId: input.circuitId ?? null,
-      ipPrefix: input.ipPrefix ?? null,
       complexityWeight,
       finalWeight,
       slaMttaSeconds: sla.mttaMinutes * 60,
@@ -132,7 +133,7 @@ export async function createTicket(input: CreateTicketInput, actor: Actor | null
 
 async function loadTicket(id: string): Promise<Ticket> {
   const ticket = await prisma.ticket.findUnique({ where: { id } });
-  if (!ticket) throw notFound('Tiket tidak ditemukan');
+  if (!ticket) throw notFound('Ticket not found');
   return ticket;
 }
 
@@ -153,10 +154,11 @@ function accruePending(ticket: Ticket, now: Date): number {
 export async function startTicket(ticketId: string, actor: Actor): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
   if (ticket.status !== 'OPEN' && ticket.status !== 'REOPENED') {
-    throw badRequest(`Tiket berstatus ${ticket.status} tidak bisa dimulai`);
+    throw badRequest(`Ticket with status ${ticket.status} cannot be started`);
   }
-  if (approvalRequired(ticket.category) && ticket.approvalStatus !== 'APPROVED') {
-    throw forbidden('Tiket ISR/CRQ/ACT harus disetujui MANAGER sebelum dikerjakan');
+  const category = await prisma.ticketCategory.findUnique({ where: { code: ticket.category } });
+  if (category?.requiresApproval && ticket.approvalStatus !== 'APPROVED') {
+    throw forbidden(`Ticket ${category.name} must be approved by a MANAGER before work can start`);
   }
 
   const now = new Date();
@@ -164,12 +166,18 @@ export async function startTicket(ticketId: string, actor: Actor): Promise<Ticke
   const mtta = isFirstStart
     ? Math.max(0, Math.floor((now.getTime() - ticket.mttaStartedAt.getTime()) / 1000))
     : ticket.mttaSeconds;
+  const workerCount = await prisma.ticketWorker.count({ where: { ticketId: ticket.id } });
+
+  await prisma.ticketWorker.upsert({
+    where: { ticketId_userId: { ticketId: ticket.id, userId: actor.id } },
+    update: {},
+    create: { ticketId: ticket.id, userId: actor.id },
+  });
 
   const updated = await prisma.ticket.update({
     where: { id: ticket.id },
     data: {
       status: 'IN_PROGRESS',
-      assignedToId: ticket.assignedToId ?? actor.id,
       acknowledgedAt: ticket.acknowledgedAt ?? now,
       mttaSeconds: mtta,
       workStartedAt: now,
@@ -185,16 +193,16 @@ export async function startTicket(ticketId: string, actor: Actor): Promise<Ticke
     field: 'status',
     oldValue: ticket.status,
     newValue: 'IN_PROGRESS',
-    metadata: { mttaSeconds: mtta, claimed: !ticket.assignedToId },
+    metadata: { mttaSeconds: mtta, claimed: workerCount === 0, workerAdded: actor.id },
   });
   broadcast('ticket.updated', { id: ticket.id, ticketId: ticket.ticketId, status: 'IN_PROGRESS' });
   return updated;
 }
 
 export async function pauseTicket(ticketId: string, actor: Actor, reason: string): Promise<Ticket> {
-  if (!reason?.trim()) throw badRequest('Alasan pending wajib diisi');
+  if (!reason?.trim()) throw badRequest('Pending reason is required');
   const ticket = await loadTicket(ticketId);
-  if (ticket.status !== 'IN_PROGRESS') throw badRequest('Hanya tiket IN_PROGRESS yang bisa dipause');
+  if (ticket.status !== 'IN_PROGRESS') throw badRequest('Only IN_PROGRESS tickets can be paused');
 
   const now = new Date();
   const active = accrueWork(ticket, now);
@@ -230,7 +238,7 @@ export async function pauseTicket(ticketId: string, actor: Actor, reason: string
 
 export async function resumeTicket(ticketId: string, actor: Actor): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
-  if (ticket.status !== 'PENDING') throw badRequest('Hanya tiket PENDING yang bisa dilanjutkan');
+  if (ticket.status !== 'PENDING') throw badRequest('Only PENDING tickets can be resumed');
   const now = new Date();
   const pending = accruePending(ticket, now);
 
@@ -283,13 +291,13 @@ export interface ResolveInput {
 export async function resolveTicket(ticketId: string, actor: Actor, input: ResolveInput): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
   if (ticket.status !== 'IN_PROGRESS' && ticket.status !== 'PENDING') {
-    throw badRequest('Hanya tiket IN_PROGRESS/PENDING yang bisa di-resolve');
+    throw badRequest('Only IN_PROGRESS or PENDING tickets can be resolved');
   }
 
   const rca = input.rcaSummary?.trim() || ticket.rcaSummary || '';
   const action = input.actionTaken?.trim() || ticket.actionTaken || '';
   if ((ticket.priority === 'P1' || ticket.priority === 'P2') && (!rca || !action)) {
-    throw badRequest('Tiket P1/P2 wajib mengisi RCA Summary dan Action Taken sebelum RESOLVED');
+    throw badRequest('P1/P2 tickets require RCA Summary and Action Taken before RESOLVED');
   }
 
   const complexityWeight = input.complexityWeight
@@ -352,7 +360,7 @@ export async function resolveTicket(ticketId: string, actor: Actor, input: Resol
 
 export async function closeTicket(ticketId: string, actor: Actor): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
-  if (ticket.status !== 'RESOLVED') throw badRequest('Hanya tiket RESOLVED yang bisa di-close');
+  if (ticket.status !== 'RESOLVED') throw badRequest('Only RESOLVED tickets can be closed');
   const now = new Date();
   const updated = await prisma.ticket.update({
     where: { id: ticket.id },
@@ -381,10 +389,10 @@ export async function closeTicket(ticketId: string, actor: Actor): Promise<Ticke
 export async function reopenTicket(ticketId: string, actor: Actor, reason?: string): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
   if (ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED') {
-    throw badRequest('Hanya tiket RESOLVED/CLOSED yang bisa dibuka ulang');
+    throw badRequest('Only RESOLVED or CLOSED tickets can be reopened');
   }
   const base = ticket.resolvedAt ?? ticket.closedAt;
-  if (!base) throw badRequest('Tiket tidak memiliki waktu resolusi');
+  if (!base) throw badRequest('Ticket has no resolution time');
   const within48h = Date.now() - new Date(base).getTime() <= 48 * 60 * 60 * 1000;
   const now = new Date();
 
@@ -425,11 +433,12 @@ export async function decideApproval(
   decision: 'APPROVED' | 'REJECTED',
   note?: string,
 ): Promise<Ticket> {
-  if (actor.role !== 'MANAGER') throw forbidden('Hanya MANAGER yang dapat menyetujui tiket');
+  if (actor.role !== 'MANAGER') throw forbidden('Only MANAGER can approve tickets');
   const ticket = await loadTicket(ticketId);
-  if (!approvalRequired(ticket.category)) throw badRequest('Kategori ini tidak memerlukan approval');
+  const category = await prisma.ticketCategory.findUnique({ where: { code: ticket.category } });
+  if (!category?.requiresApproval) throw badRequest('This category does not require approval');
   if (ticket.approvalStatus !== 'PENDING_APPROVAL') {
-    throw badRequest('Tiket tidak dalam status menunggu approval');
+    throw badRequest('Ticket is not awaiting approval');
   }
   const updated = await prisma.ticket.update({
     where: { id: ticket.id },
@@ -459,7 +468,7 @@ export async function overrideWeight(
   weight: number,
   reason?: string,
 ): Promise<Ticket> {
-  if (actor.role !== 'MANAGER') throw forbidden('Hanya MANAGER yang dapat override bobot');
+  if (actor.role !== 'MANAGER') throw forbidden('Only MANAGER can override weight');
   const ticket = await loadTicket(ticketId);
   const w = validateComplexity(weight);
   const updated = await prisma.ticket.update({
@@ -485,26 +494,67 @@ export async function overrideWeight(
   return updated;
 }
 
-export async function assignTicket(ticketId: string, actor: Actor, assigneeId: string | null): Promise<Ticket> {
+export async function setTicketWorkers(ticketId: string, actor: Actor, userIds: string[]) {
   const ticket = await loadTicket(ticketId);
-  if (assigneeId) {
-    const user = await prisma.user.findUnique({ where: { id: assigneeId } });
-    if (!user || user.role !== 'ENGINEER') throw badRequest('Assignee harus engineer yang valid');
+  const unique = [...new Set(userIds.filter(Boolean))];
+
+  if (unique.length > 0) {
+    const users = await prisma.user.findMany({
+      where: { id: { in: unique }, active: true },
+      select: { id: true, name: true },
+    });
+    if (users.length !== unique.length) throw badRequest('Workers must be active staff');
   }
-  const updated = await prisma.ticket.update({
-    where: { id: ticket.id },
-    data: { assignedToId: assigneeId, lastActivityAt: new Date() },
+
+  const before = await prisma.ticketWorker.findMany({
+    where: { ticketId: ticket.id },
+    include: { user: { select: { id: true, name: true } } },
+    orderBy: { createdAt: 'asc' },
   });
+
+  await prisma.$transaction(async (tx) => {
+    if (unique.length === 0) {
+      await tx.ticketWorker.deleteMany({ where: { ticketId: ticket.id } });
+    } else {
+      await tx.ticketWorker.deleteMany({
+        where: { ticketId: ticket.id, userId: { notIn: unique } },
+      });
+      await tx.ticketWorker.createMany({
+        data: unique.map((userId) => ({ ticketId: ticket.id, userId })),
+        skipDuplicates: true,
+      });
+    }
+    await tx.ticket.update({ where: { id: ticket.id }, data: { lastActivityAt: new Date() } });
+  });
+
+  const workers = await prisma.ticketWorker.findMany({
+    where: { ticketId: ticket.id },
+    include: { user: { select: { id: true, name: true, email: true } } },
+    orderBy: { createdAt: 'asc' },
+  });
+
   await writeAudit(prisma, {
     ticketId: ticket.id,
     userId: actor.id,
     userName: actor.name,
-    action: 'ASSIGNEE_CHANGED',
-    field: 'assignedToId',
-    oldValue: ticket.assignedToId,
-    newValue: assigneeId,
+    action: 'WORKERS_CHANGED',
+    field: 'workers',
+    oldValue: before.map((w) => w.user.name).join(', ') || null,
+    newValue: workers.map((w) => w.user.name).join(', ') || null,
+    metadata: { userIds: unique },
   });
-  broadcast('ticket.updated', { id: ticket.id, ticketId: ticket.ticketId, assignedToId: assigneeId });
+  broadcast('ticket.updated', { id: ticket.id, ticketId: ticket.ticketId, workers: unique });
+
+  const updated = await prisma.ticket.findUnique({
+    where: { id: ticket.id },
+    include: {
+      createdBy: { select: { id: true, name: true, email: true, division: true } },
+      workers: {
+        include: { user: { select: { id: true, name: true, email: true, division: true } } },
+        orderBy: { createdAt: 'asc' },
+      },
+    },
+  });
   return updated;
 }
 
@@ -520,10 +570,69 @@ export interface SerializedSla {
   targetMinutes: number;
 }
 
+export interface TicketDetailsInput {
+  priority?: Priority;
+  customerServiceId?: string | null;
+  workOrderNumber?: string | null;
+}
+
+export async function updateTicketDetails(
+  ticketId: string,
+  actor: Actor,
+  input: TicketDetailsInput,
+): Promise<Ticket> {
+  if (actor.role !== 'MANAGER') throw forbidden('Only MANAGER can update ticket details');
+  const ticket = await loadTicket(ticketId);
+  const data: Prisma.TicketUpdateInput = { lastActivityAt: new Date() };
+
+  if (input.priority) {
+    const targets = await getSlaTargets();
+    data.priority = input.priority;
+    data.slaMttaSeconds = targets[input.priority].mttaMinutes * 60;
+    data.slaTargetSeconds = targets[input.priority].targetMinutes * 60;
+  }
+  if (input.customerServiceId !== undefined) {
+    data.customerServiceId = input.customerServiceId?.trim() || null;
+  }
+  if (input.workOrderNumber !== undefined) {
+    data.workOrderNumber = input.workOrderNumber?.trim() || null;
+  }
+
+  const finalServiceId =
+    input.customerServiceId !== undefined ? input.customerServiceId?.trim() || null : ticket.customerServiceId;
+  const finalWorkOrder =
+    input.workOrderNumber !== undefined ? input.workOrderNumber?.trim() || null : ticket.workOrderNumber;
+  if (ticket.category === 'ISR' && ticket.isExternalRequest && !finalServiceId && !finalWorkOrder) {
+    throw badRequest('ISR requests require a Service ID or Work Order Number');
+  }
+
+  const updated = await prisma.ticket.update({ where: { id: ticket.id }, data });
+
+  await writeAudit(prisma, {
+    ticketId: ticket.id,
+    userId: actor.id,
+    userName: actor.name,
+    action: 'TICKET_DETAILS_UPDATED',
+    metadata: {
+      priority: { from: ticket.priority, to: updated.priority },
+      customerServiceId: { from: ticket.customerServiceId, to: updated.customerServiceId },
+      workOrderNumber: { from: ticket.workOrderNumber, to: updated.workOrderNumber },
+    },
+  });
+  broadcast('ticket.updated', {
+    id: ticket.id,
+    ticketId: ticket.ticketId,
+    priority: updated.priority,
+    customerServiceId: updated.customerServiceId,
+    workOrderNumber: updated.workOrderNumber,
+  });
+  return updated;
+}
+
 export type TicketWithRelations = Prisma.TicketGetPayload<{
   include: {
-    assignedTo: { select: { id: true; name: true; email: true } };
-    createdBy: { select: { id: true; name: true; email: true } };
+    createdBy: { select: { id: true; name: true; email: true; division: true } };
+    workers: { include: { user: { select: { id: true; name: true; email: true; division: true } } } };
   };
 }>;
 

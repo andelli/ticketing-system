@@ -1,5 +1,16 @@
 export type Role = 'ENGINEER' | 'MANAGER';
-export type Category = 'INC' | 'ISR' | 'CRQ' | 'ACT';
+export type Category = string;
+
+export interface TicketCategory {
+  code: string;
+  name: string;
+  color: string;
+  description?: string | null;
+  active: boolean;
+  sortOrder: number;
+  requiresApproval: boolean;
+  requiresReference: boolean;
+}
 export type Priority = 'P1' | 'P2' | 'P3' | 'P4';
 export type TicketStatus = 'OPEN' | 'IN_PROGRESS' | 'PENDING' | 'RESOLVED' | 'CLOSED' | 'REOPENED';
 export type ApprovalStatus = 'NOT_REQUIRED' | 'PENDING_APPROVAL' | 'APPROVED' | 'REJECTED';
@@ -68,6 +79,12 @@ export interface SlaInfo {
   targetMinutes: number;
 }
 
+export interface TicketWorker {
+  userId: string;
+  user: { id: string; name: string; email?: string; division?: string | null };
+  createdAt?: string;
+}
+
 export interface Ticket {
   id: string;
   ticketId: string;
@@ -83,11 +100,10 @@ export interface Ticket {
   requesterEmail: string | null;
   isExternalRequest: boolean;
   createdById: string | null;
-  assignedToId: string | null;
   helpdeskTicketId: string | null;
   customerServiceId: string | null;
+  workOrderNumber: string | null;
   circuitId: string | null;
-  ipPrefix: string | null;
   complexityWeight: number;
   finalWeight: number | null;
   effectiveWeight: number;
@@ -115,8 +131,8 @@ export interface Ticket {
   createdAt: string;
   updatedAt: string;
   sla: SlaInfo;
-  assignedTo?: { id: string; name: string; email?: string } | null;
-  createdBy?: { id: string; name: string; email?: string } | null;
+  workers?: TicketWorker[];
+  createdBy?: { id: string; name: string; email?: string; division?: string | null } | null;
   weightOverriddenBy?: { id: string; name: string } | null;
   worklogs?: Worklog[];
   attachments?: Attachment[];
@@ -153,6 +169,38 @@ export interface KpiResult {
   team: Omit<EngineerKpi, 'engineerId' | 'engineerName' | 'engineerEmail' | 'division'>;
 }
 
+export interface OverviewTeam {
+  counts: { pendingApproval: number; inProgress: number; unassigned: number };
+  sla: { approaching: number; breached: number };
+  approvals: Ticket[];
+  inProgress: Ticket[];
+  unassigned: Ticket[];
+}
+
+export interface OverviewData {
+  counts: {
+    active: number;
+    open: number;
+    inProgress: number;
+    pending: number;
+    unassigned: number;
+    teamActive: number;
+    closed30: number;
+  };
+  sla: { compliance: number; approaching: number; breached: number };
+  kpi: {
+    weightedPoints: number;
+    avgMttaMinutes: number;
+    avgMttrMinutes: number;
+    firstTimeFixRate: number;
+    rcaCompliance: number;
+  };
+  tickets: Ticket[];
+  attention: Ticket[];
+  team: OverviewTeam | null;
+  generatedAt: string;
+}
+
 export interface DashboardData {
   metrics: {
     activeP1P2: number;
@@ -167,7 +215,6 @@ export interface DashboardData {
   byCategory: { name: string; value: number }[];
   byPriority: { name: string; value: number }[];
   rootCause: { name: string; value: number }[];
-  heatmap: { day: string; hour: number; count: number }[];
   recentActive: {
     id: string;
     ticketId: string;
@@ -189,7 +236,7 @@ export interface ManagedUser {
   division: string | null;
   active: boolean;
   createdAt: string;
-  _count?: { assignedTickets: number };
+  _count?: { workingTickets: number };
 }
 
 export interface SlaTarget {

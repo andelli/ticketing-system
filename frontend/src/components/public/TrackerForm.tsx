@@ -44,13 +44,13 @@ export function TrackerForm({ initialTicketId }: { initialTicketId?: string }) {
         />
         <Button type="submit" disabled={isFetching}>
           {isFetching ? <Loader2 className="h-4 w-4 animate-spin" /> : <Search className="h-4 w-4" />}
-          Lacak
+          Track
         </Button>
       </form>
 
       {isError && (
         <div className="rounded-md border border-red-200 bg-red-50 p-3 text-xs text-red-700 dark:border-red-500/30 dark:bg-red-500/10 dark:text-red-300">
-          {error instanceof Error ? error.message : 'Tiket tidak ditemukan'}
+          {error instanceof Error ? error.message : 'Ticket not found'}
         </div>
       )}
 
@@ -67,23 +67,23 @@ export function TrackerForm({ initialTicketId }: { initialTicketId?: string }) {
             <div className="mt-2 text-sm font-medium">{data.title}</div>
             <div className="mt-3 grid grid-cols-2 gap-2 text-xs text-muted-foreground">
               <div className="flex items-center gap-1.5">
-                <UserCheck className="h-3.5 w-3.5" /> Engineer: {data.assignedEngineer ?? 'Belum ditugaskan'}
+                <UserCheck className="h-3.5 w-3.5" /> In Progress By: {data.assignedEngineer ?? 'Unassigned'}
               </div>
               <div className="flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5" /> SLA target: {data.slaTargetMinutes} menit
+                <Clock className="h-3.5 w-3.5" /> SLA target: {data.slaTargetMinutes} min
               </div>
-              <div>Dibuat: {formatDateTime(data.createdAt)}</div>
-              <div>Divisi: {data.requesterDivision ?? '-'}</div>
+              <div>Created: {formatDateTime(data.createdAt)}</div>
+              <div>Division: {data.requesterDivision ?? '-'}</div>
             </div>
           </div>
 
           <div>
             <div className="mb-2 flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
-              <FileText className="h-3.5 w-3.5" /> Progress Publik
+              <FileText className="h-3.5 w-3.5" /> Public Progress
             </div>
             {data.updates.length === 0 ? (
               <div className="rounded-md border border-border bg-surface p-3 text-xs text-muted-foreground">
-                Belum ada update publik. Tim IP Core sedang menangani permintaan Anda.
+                No public updates yet. The IP Core team is working on your request.
               </div>
             ) : (
               <div className="space-y-2">
@@ -116,7 +116,7 @@ export function TrackerForm({ initialTicketId }: { initialTicketId?: string }) {
           </div>
 
           {data.status === 'RESOLVED' || data.status === 'CLOSED' ? (
-            <Badge variant="success" className="w-full justify-center py-2">Pekerjaan telah diselesaikan</Badge>
+            <Badge variant="success" className="w-full justify-center py-2">Work has been completed</Badge>
           ) : null}
         </div>
       )}

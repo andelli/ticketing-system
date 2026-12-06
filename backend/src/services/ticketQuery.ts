@@ -33,14 +33,17 @@ export function buildTicketWhere(q: TicketQuery, userId: string): Prisma.TicketW
   const categories = csv(q.category);
   if (categories.length) where.category = { in: categories as never[] };
 
-  if (q.assignee_id) where.assignedToId = q.assignee_id === 'unassigned' ? null : q.assignee_id;
+  if (q.assignee_id) {
+    if (q.assignee_id === 'unassigned') where.workers = { none: {} };
+    else where.workers = { some: { userId: q.assignee_id } };
+  }
 
   if (q.approval) where.approvalStatus = q.approval as never;
 
-  if (q.scope === 'my') where.assignedToId = userId;
+  if (q.scope === 'my') where.workers = { some: { userId } };
   if (q.scope === 'active') where.status = { in: ['OPEN', 'IN_PROGRESS', 'PENDING'] };
   if (q.scope === 'unassigned') {
-    where.assignedToId = null;
+    where.workers = { none: {} };
     where.status = { in: ['OPEN', 'REOPENED'] };
   }
   if (q.scope === 'pending_approval') where.approvalStatus = 'PENDING_APPROVAL';
@@ -66,9 +69,10 @@ export function buildTicketWhere(q: TicketQuery, userId: string): Prisma.TicketW
         { description: { contains: term, mode: 'insensitive' } },
         { helpdeskTicketId: { contains: term, mode: 'insensitive' } },
         { customerServiceId: { contains: term, mode: 'insensitive' } },
-        { ipPrefix: { contains: term, mode: 'insensitive' } },
+        { workOrderNumber: { contains: term, mode: 'insensitive' } },
         { circuitId: { contains: term, mode: 'insensitive' } },
         { requesterName: { contains: term, mode: 'insensitive' } },
+        { workers: { some: { user: { name: { contains: term, mode: 'insensitive' } } } } },
       ],
     });
   }

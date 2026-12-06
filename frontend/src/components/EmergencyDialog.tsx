@@ -41,7 +41,7 @@ export function EmergencyDialog({ open, onOpenChange }: { open: boolean; onOpenC
 
   const submit = async () => {
     if (!form.title || (!form.customerServiceId.trim() && !form.helpdeskTicketId.trim())) {
-      toast.error('Judul dan minimal salah satu referensi wajib diisi');
+      toast.error('Title and at least one reference are required');
       return;
     }
     setSubmitting(true);
@@ -50,14 +50,14 @@ export function EmergencyDialog({ open, onOpenChange }: { open: boolean; onOpenC
         ...form,
         startedAt: new Date(form.startedAt).toISOString(),
       });
-      toast.success(`P1 dibuat: ${res.ticket.ticketId}`);
+      toast.success(`P1 created: ${res.ticket.ticketId}`);
       queryClient.invalidateQueries({ queryKey: ['tickets'] });
       queryClient.invalidateQueries({ queryKey: ['dashboard'] });
       onOpenChange(false);
       setForm({ title: '', customerServiceId: '', helpdeskTicketId: '', startedAt: localDateTimeInput(), description: '' });
       navigate(`/workspace?ticket=${res.ticket.id}`);
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Gagal membuat tiket darurat');
+      toast.error(err instanceof Error ? err.message : 'Failed to create emergency ticket');
     } finally {
       setSubmitting(false);
     }
@@ -71,41 +71,41 @@ export function EmergencyDialog({ open, onOpenChange }: { open: boolean; onOpenC
             <Zap className="h-4 w-4" /> Emergency Quick-Log P1
           </DialogTitle>
           <DialogDescription>
-            Log insiden kritis dalam &lt;5 detik. Cukup isi data inti, detail RCA bisa dilengkapi kemudian.
+            Log a critical incident in &lt;5 seconds. Fill in the core fields; RCA details can be completed later.
           </DialogDescription>
         </DialogHeader>
 
         <div className="grid gap-3">
           <div className="grid gap-1.5">
-            <Label>Judul Insiden *</Label>
+            <Label>Incident Title *</Label>
             <Input value={form.title} onChange={set('title')} placeholder="BGP session down ke upstream AS7713" autoFocus />
           </div>
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div className="grid gap-1.5">
               <Label>Customer Service ID</Label>
-              <Input className="font-mono" value={form.customerServiceId} onChange={set('customerServiceId')} placeholder="Nomor Service ID" />
+              <Input className="font-mono" value={form.customerServiceId} onChange={set('customerServiceId')} placeholder="Service ID number" />
             </div>
             <div className="grid gap-1.5">
               <Label>Helpdesk Ticket ID</Label>
-              <Input className="font-mono" value={form.helpdeskTicketId} onChange={set('helpdeskTicketId')} placeholder="Nomor tiket Helpdesk" />
+              <Input className="font-mono" value={form.helpdeskTicketId} onChange={set('helpdeskTicketId')} placeholder="Helpdesk ticket number" />
             </div>
           </div>
-          <p className="-mt-1 text-[10px] text-muted-foreground">Minimal salah satu referensi wajib diisi.</p>
+          <p className="-mt-1 text-[10px] text-muted-foreground">At least one reference is required.</p>
           <div className="grid gap-1.5">
-            <Label>Mulai Insiden</Label>
+            <Label>Incident Start</Label>
             <Input type="datetime-local" value={form.startedAt} onChange={set('startedAt')} />
           </div>
           <div className="grid gap-1.5">
-            <Label>Catatan Singkat</Label>
-            <Textarea value={form.description} onChange={set('description')} placeholder="Dampak, gejala awal, dsb. (opsional)" className="min-h-[60px]" />
+            <Label>Short Note</Label>
+            <Textarea value={form.description} onChange={set('description')} placeholder="Impact, initial symptoms, etc. (optional)" className="min-h-[60px]" />
           </div>
         </div>
 
         <DialogFooter>
-          <Button variant="outline" onClick={() => onOpenChange(false)}>Batal</Button>
+          <Button variant="outline" onClick={() => onOpenChange(false)}>Cancel</Button>
           <Button variant="destructive" onClick={() => void submit()} disabled={submitting}>
             {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Zap className="h-4 w-4" />}
-            Buat P1 Sekarang
+            Create P1 Now
           </Button>
         </DialogFooter>
       </DialogContent>

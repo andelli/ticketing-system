@@ -41,7 +41,7 @@ const DialogContent = React.forwardRef<
       {!hideClose && (
         <DialogPrimitive.Close className="absolute right-4 top-4 rounded p-1 text-muted-foreground opacity-80 transition-colors hover:bg-muted hover:text-foreground focus:outline-none">
           <X className="h-4 w-4" />
-          <span className="sr-only">Tutup</span>
+          <span className="sr-only">Close</span>
         </DialogPrimitive.Close>
       )}
     </DialogPrimitive.Content>
