@@ -13,10 +13,12 @@ set -euo pipefail
 
 TARGET="${1:-}"
 if [[ "$TARGET" != "staging" && "$TARGET" != "prod" && "$TARGET" != "production" ]]; then
-  echo "Usage: $0 <staging|prod>"
+  echo "Usage: $0 <staging|prod> [init]"
+  echo "  init : generate the env file with random secrets and exit (no deploy)"
   exit 1
 fi
 [[ "$TARGET" == "production" ]] && TARGET="prod"
+MODE="${2:-}"
 
 COMPOSE_FILE="docker-compose.${TARGET}.yml"
 ENV_FILE=".env.${TARGET}"
@@ -55,6 +57,23 @@ gen_hex() {
   else
     head -c "$1" /dev/urandom | od -An -tx1 | tr -d ' \n'
   fi
+}
+
+set_env_line() {
+  local key="$1" value="$2" file="$3"
+  if grep -qE "^${key}=" "$file"; then
+    sed -i "s|^${key}=.*|${key}=${value}|" "$file"
+  else
+    printf '%s=%s\n' "$key" "$value" >> "$file"
+  fi
+}
+
+# True when a secret is empty, the template placeholder, or a literal <...> snippet.
+needs_secret() {
+  case "$1" in
+    ''|*change-me*|*'<'*|*'use-openssl'*|*'...'*) return 0 ;;
+    *) return 1 ;;
+  esac
 }
 
 GENERATED_ENV=0
@@ -107,6 +126,25 @@ EOF
   echo "[deploy] ${ENV_FILE} dibuat (mode 600). Simpan secret ini dengan aman."
 else
   echo "[deploy] Menggunakan ${ENV_FILE} yang sudah ada."
+  # Auto-heal empty / placeholder secrets so secrets never need to be pasted by hand.
+  CUR_JWT="$(grep -E '^JWT_SECRET=' "$ENV_FILE" | head -1 | cut -d= -f2- || true)"
+  CUR_PW="$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | head -1 | cut -d= -f2- || true)"
+  if needs_secret "$CUR_JWT"; then
+    if [[ -w "$ENV_FILE" ]]; then
+      set_env_line JWT_SECRET "$(gen_hex 32)" "$ENV_FILE"
+      echo "[deploy] JWT_SECRET kosong/contoh -> digenerate otomatis (>= 32 char)."
+    else
+      echo "WARNING: ${ENV_FILE} tidak writable; set JWT_SECRET manual (openssl rand -hex 32)." >&2
+    fi
+  fi
+  if needs_secret "$CUR_PW"; then
+    if [[ -w "$ENV_FILE" ]]; then
+      set_env_line POSTGRES_PASSWORD "$(gen_hex 18)" "$ENV_FILE"
+      echo "[deploy] POSTGRES_PASSWORD kosong/contoh -> digenerate otomatis."
+    else
+      echo "WARNING: ${ENV_FILE} tidak writable; set POSTGRES_PASSWORD manual (openssl rand -hex 18)." >&2
+    fi
+  fi
 fi
 
 # shellcheck disable=SC1090
@@ -125,6 +163,14 @@ fi
 if [[ "$TARGET" == "prod" && ( -z "${BOOTSTRAP_MANAGER_EMAIL:-}" || -z "${BOOTSTRAP_MANAGER_PASSWORD:-}" ) ]]; then
   echo "[deploy] WARNING: BOOTSTRAP_MANAGER_EMAIL/PASSWORD kosong."
   echo "[deploy] Jika database production masih kosong, tidak akan ada akun MANAGER untuk login."
+fi
+
+# --- 2b. Init-only: generate env file and stop -------------------------
+if [[ "$MODE" == "init" ]]; then
+  echo
+  echo "[deploy] ${ENV_FILE} siap dengan secret acak (JWT_SECRET, POSTGRES_PASSWORD)."
+  echo "[deploy] Edit nilai non-secret lalu jalankan: ./deploy.sh ${TARGET}"
+  exit 0
 fi
 
 # --- 3. Production confirmation ----------------------------------------

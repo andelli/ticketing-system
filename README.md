@@ -180,33 +180,23 @@ Nginx reverse-proxies `/api`, `/api/events` (SSE, buffering off), `/uploads`, wi
    git log --oneline -3
    ```
 
-3. **Create `.env.prod`** (the first `deploy.sh prod` run generates one with random secrets; or start from the template):
+3. **Generate `.env.prod`** — `deploy.sh` generates `JWT_SECRET` and `POSTGRES_PASSWORD` automatically
+   with `openssl rand`; do **not** paste secrets by hand:
    ```bash
-   cp .env.prod.example .env.prod
-   chmod 600 .env.prod
+   ./deploy.sh prod init     # creates .env.prod with random secrets and exits (no deploy)
    ```
-   Required values:
+   Then edit only the non-secret values in `.env.prod`:
    ```ini
-   APP_ENV=production
-   APP_PORT=4000
-   APP_HTTP_PORT=80
-   JWT_SECRET=<openssl rand -hex 32>          # REQUIRED, >= 32 chars
-   POSTGRES_USER=ipcore
-   POSTGRES_PASSWORD=<strong random>          # openssl rand -hex 18
-   POSTGRES_DB=ipcore
-   ENABLE_SEEDER=false
-   ENABLE_DEMO_LOGIN=false
-   CORS_ORIGIN=                               # leave empty for same-origin via nginx
-   UPLOAD_DIR=/data/uploads
-   MAX_UPLOAD_BYTES=26214400
+   CORS_ORIGIN=                                              # empty = same-origin via nginx
    PUBLIC_BASE_URL=https://tickets.example.com
    BOOTSTRAP_MANAGER_NAME=Manager
    BOOTSTRAP_MANAGER_EMAIL=admin@example.com
-   BOOTSTRAP_MANAGER_PASSWORD=<strong password>   # first MANAGER only
-   VITE_APP_ENV=production
+   BOOTSTRAP_MANAGER_PASSWORD=ChangeMe_strong_password_min_8   # first MANAGER only
    ```
+   Leave `JWT_SECRET` and `POSTGRES_PASSWORD` as generated. If `.env.prod` already exists with empty
+   or template placeholder secrets, `deploy.sh` fills them in automatically on the next run.
    > The backend refuses to start when `APP_ENV=production` and `JWT_SECRET` is missing, the
-   > insecure default, or shorter than 32 characters.
+   > insecure default, or shorter than 32 characters. `deploy.sh` always produces a valid value.
 
 4. **Deploy**
    ```bash
