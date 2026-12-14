@@ -40,7 +40,7 @@ export async function settingsRoutes(app: FastifyInstance) {
       .safeParse(request.body);
     if (!parsed.success) throw badRequest('Invalid settings payload');
 
-    const ALLOWED_SETTINGS = new Set(['org_name', 'ticket_id_format', 'webhook_url', 'divisions', 'role_labels']);
+    const ALLOWED_SETTINGS = new Set(['org_name', 'ticket_id_format', 'webhook_url', 'divisions']);
     const entries = Object.entries(parsed.data.settings);
     if (entries.length > 10) throw badRequest('Too many settings in one request');
     for (const [key, value] of entries) {
@@ -71,27 +71,6 @@ export async function settingsRoutes(app: FastifyInstance) {
         throw badRequest('divisions must be a non-empty JSON array of strings (max 50, each max 80 chars)');
       }
       next.divisions = JSON.stringify([...new Set((arr as string[]).map((d) => d.trim()))]);
-    }
-
-    if (next.role_labels !== undefined) {
-      let obj: Record<string, unknown>;
-      try {
-        obj = JSON.parse(next.role_labels) as Record<string, unknown>;
-      } catch {
-        throw badRequest('role_labels must be a JSON object');
-      }
-      if (
-        !obj ||
-        typeof obj.ENGINEER !== 'string' ||
-        typeof obj.MANAGER !== 'string' ||
-        !obj.ENGINEER.trim() ||
-        !obj.MANAGER.trim() ||
-        obj.ENGINEER.trim().length > 80 ||
-        obj.MANAGER.trim().length > 80
-      ) {
-        throw badRequest('role_labels must contain ENGINEER and MANAGER strings (max 80 chars)');
-      }
-      next.role_labels = JSON.stringify({ ENGINEER: obj.ENGINEER.trim(), MANAGER: obj.MANAGER.trim() });
     }
 
     for (const [key, value] of Object.entries(next)) {

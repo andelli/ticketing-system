@@ -57,7 +57,7 @@ function isOnline(iso?: string | null): boolean {
 
 export function UsersPanel() {
   const { user: me } = useAuth();
-  const { divisions, role_labels } = useOrgConfig();
+  const { divisions } = useOrgConfig();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
@@ -219,7 +219,9 @@ export function UsersPanel() {
 
                   <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
                     {u.title ? <Badge variant="outline" className="text-[10px]">{u.title}</Badge> : null}
-                    <Badge variant={u.role === 'MANAGER' ? 'purple' : 'info'}>{u.role}</Badge>
+                    <Badge variant={u.role === 'MANAGER' ? 'purple' : 'info'}>
+                      {u.role === 'MANAGER' ? 'Manager' : 'Engineer'}
+                    </Badge>
                     <Badge variant={u.active ? 'success' : 'muted'}>{u.active ? 'Active' : 'Inactive'}</Badge>
                     <span
                       className="flex items-center gap-1 text-[11px] text-muted-foreground"
@@ -308,8 +310,8 @@ export function UsersPanel() {
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ENGINEER">{role_labels.ENGINEER}</SelectItem>
-                    <SelectItem value="MANAGER">{role_labels.MANAGER}</SelectItem>
+                    <SelectItem value="ENGINEER">Engineer</SelectItem>
+                    <SelectItem value="MANAGER">Manager</SelectItem>
                   </SelectContent>
                 </Select>
                 {isSelf && <p className="text-[10px] text-muted-foreground">You cannot change your own permission.</p>}

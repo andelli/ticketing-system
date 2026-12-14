@@ -12,21 +12,14 @@ export const DEFAULT_DIVISIONS = [
   'Direktorat Technical',
 ];
 
-export const DEFAULT_ROLE_LABELS = {
-  ENGINEER: 'ENGINEER · NOC Staff',
-  MANAGER: 'MANAGER · IP Core Lead',
-};
-
 interface PublicConfigResponse {
   org_name: string;
   divisions?: string[];
-  role_labels?: Partial<Record<'ENGINEER' | 'MANAGER', string>>;
 }
 
 export interface OrgConfig {
   org_name: string;
   divisions: string[];
-  role_labels: { ENGINEER: string; MANAGER: string };
 }
 
 export function useOrgConfig(): OrgConfig {
@@ -39,7 +32,6 @@ export function useOrgConfig(): OrgConfig {
   return {
     org_name: data?.org_name?.trim() || DEFAULT_ORG_NAME,
     divisions: Array.isArray(data?.divisions) && data.divisions.length > 0 ? data.divisions : DEFAULT_DIVISIONS,
-    role_labels: { ...DEFAULT_ROLE_LABELS, ...(data?.role_labels ?? {}) },
   };
 }
 

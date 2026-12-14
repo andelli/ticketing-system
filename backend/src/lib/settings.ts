@@ -26,15 +26,9 @@ export const DEFAULT_DIVISIONS = [
   'Direktorat Technical',
 ];
 
-export const DEFAULT_ROLE_LABELS = {
-  ENGINEER: 'ENGINEER · NOC Staff',
-  MANAGER: 'MANAGER · IP Core Lead',
-};
-
 export const DEFAULT_SETTINGS: Record<string, string> = {
   ticket_id_format: 'NOC-{CAT}-{YYYY}{MM}-{SEQ:4}',
   org_name: 'TAC RapidNet',
   webhook_url: '',
   divisions: JSON.stringify(DEFAULT_DIVISIONS),
-  role_labels: JSON.stringify(DEFAULT_ROLE_LABELS),
 };
