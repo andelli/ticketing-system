@@ -235,7 +235,10 @@ export interface ManagedUser {
   role: Role;
   division: string | null;
   active: boolean;
+  lastLoginAt: string | null;
+  lastActiveAt: string | null;
   createdAt: string;
+  updatedAt: string;
   _count?: { workingTickets: number };
 }
 

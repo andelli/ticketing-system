@@ -16,6 +16,7 @@ import { toast } from 'sonner';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
+import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -24,7 +25,7 @@ import { api } from '@/lib/api';
 import { UsersPanel } from '@/components/settings/UsersPanel';
 import { CategoriesPanel } from '@/components/settings/CategoriesPanel';
 import { useCategories } from '@/hooks/useCategories';
-import { DEFAULT_ORG_NAME } from '@/hooks/useOrgName';
+import { DEFAULT_ORG_NAME, DEFAULT_DIVISIONS, DEFAULT_ROLE_LABELS } from '@/hooks/useOrgName';
 import type { Category, Priority, SettingsResponse, SlaTarget } from '@/lib/types';
 
 const TOKENS = ['{CAT}', '{YYYY}', '{YY}', '{MM}', '{DD}', '{SEQ:4}'];
@@ -54,6 +55,27 @@ function previewId(format: string, category: Category) {
 
 const PRIORITIES: Priority[] = ['P1', 'P2', 'P3', 'P4'];
 
+function parseDivisions(raw?: string): string[] {
+  try {
+    const arr = JSON.parse(raw || '[]');
+    return Array.isArray(arr) && arr.length ? arr.filter((x): x is string => typeof x === 'string') : DEFAULT_DIVISIONS;
+  } catch {
+    return DEFAULT_DIVISIONS;
+  }
+}
+
+function parseRoleLabels(raw?: string): { ENGINEER: string; MANAGER: string } {
+  try {
+    const obj = JSON.parse(raw || '{}') as Record<string, unknown>;
+    return {
+      ENGINEER: typeof obj.ENGINEER === 'string' ? obj.ENGINEER : DEFAULT_ROLE_LABELS.ENGINEER,
+      MANAGER: typeof obj.MANAGER === 'string' ? obj.MANAGER : DEFAULT_ROLE_LABELS.MANAGER,
+    };
+  } catch {
+    return { ...DEFAULT_ROLE_LABELS };
+  }
+}
+
 export function SettingsPage() {
   const queryClient = useQueryClient();
   const { data: categoryData } = useCategories();
@@ -68,6 +90,10 @@ export function SettingsPage() {
   const [savingWebhook, setSavingWebhook] = useState(false);
   const [orgName, setOrgName] = useState(DEFAULT_ORG_NAME);
   const [savingOrg, setSavingOrg] = useState(false);
+  const [divisionsText, setDivisionsText] = useState(DEFAULT_DIVISIONS.join('\n'));
+  const [roleEngineer, setRoleEngineer] = useState(DEFAULT_ROLE_LABELS.ENGINEER);
+  const [roleManager, setRoleManager] = useState(DEFAULT_ROLE_LABELS.MANAGER);
+  const [savingRoles, setSavingRoles] = useState(false);
 
   useEffect(() => {
     if (categoryCodes.length > 0 && !categoryCodes.includes(previewCat)) {
@@ -87,6 +113,10 @@ export function SettingsPage() {
       setSla(data.slaTargets);
       setWebhook(data.settings.webhook_url || '');
       setOrgName(data.settings.org_name || DEFAULT_ORG_NAME);
+      setDivisionsText(parseDivisions(data.settings.divisions).join('\n'));
+      const labels = parseRoleLabels(data.settings.role_labels);
+      setRoleEngineer(labels.ENGINEER);
+      setRoleManager(labels.MANAGER);
     }
   }, [data]);
 
@@ -159,6 +189,37 @@ export function SettingsPage() {
     }
   };
 
+  const saveRoles = async () => {
+    const divisions = divisionsText
+      .split('\n')
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (divisions.length === 0) {
+      toast.error('Add at least one division');
+      return;
+    }
+    if (!roleEngineer.trim() || !roleManager.trim()) {
+      toast.error('Role labels are required');
+      return;
+    }
+    setSavingRoles(true);
+    try {
+      await api.put('/api/settings', {
+        settings: {
+          divisions: JSON.stringify(divisions),
+          role_labels: JSON.stringify({ ENGINEER: roleEngineer.trim(), MANAGER: roleManager.trim() }),
+        },
+      });
+      toast.success('Roles & divisions saved');
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['org-name'] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save roles & divisions');
+    } finally {
+      setSavingRoles(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
@@ -180,6 +241,7 @@ export function SettingsPage() {
         <Tabs defaultValue="format">
           <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
             <TabsTrigger value="organization"><Building2 className="mr-1 h-3 w-3" /> Organization</TabsTrigger>
+            <TabsTrigger value="roles"><Users className="mr-1 h-3 w-3" /> Roles &amp; Divisions</TabsTrigger>
             <TabsTrigger value="format"><Hash className="mr-1 h-3 w-3" /> Ticket ID</TabsTrigger>
             <TabsTrigger value="sla"><Timer className="mr-1 h-3 w-3" /> SLA Targets</TabsTrigger>
             <TabsTrigger value="categories"><Tag className="mr-1 h-3 w-3" /> Categories</TabsTrigger>
@@ -206,6 +268,54 @@ export function SettingsPage() {
                 <div className="flex justify-end">
                   <Button size="sm" onClick={() => void saveOrg()} disabled={savingOrg}>
                     {savingOrg ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save Name
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
+
+          <TabsContent value="roles">
+            <Card>
+              <CardHeader>
+                <CardTitle>Roles &amp; Divisions</CardTitle>
+                <CardDescription>
+                  Customize the role labels and division options shown in Users &amp; Roles and the public ISR form.
+                </CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div className="grid gap-1.5">
+                    <Label>ENGINEER role label</Label>
+                    <Input
+                      value={roleEngineer}
+                      onChange={(e) => setRoleEngineer(e.target.value)}
+                      placeholder="ENGINEER · NOC Staff"
+                    />
+                  </div>
+                  <div className="grid gap-1.5">
+                    <Label>MANAGER role label</Label>
+                    <Input
+                      value={roleManager}
+                      onChange={(e) => setRoleManager(e.target.value)}
+                      placeholder="MANAGER · IP Core Lead"
+                    />
+                  </div>
+                </div>
+                <div className="grid gap-1.5">
+                  <Label>Divisions (one per line)</Label>
+                  <Textarea
+                    value={divisionsText}
+                    onChange={(e) => setDivisionsText(e.target.value)}
+                    rows={6}
+                    className="font-mono text-xs"
+                  />
+                  <p className="text-[11px] text-muted-foreground">
+                    Used in the Users &amp; Roles division dropdown and the public ISR request form. Order follows the line order.
+                  </p>
+                </div>
+                <div className="flex justify-end">
+                  <Button size="sm" onClick={() => void saveRoles()} disabled={savingRoles}>
+                    {savingRoles ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save Roles &amp; Divisions
                   </Button>
                 </div>
               </CardContent>

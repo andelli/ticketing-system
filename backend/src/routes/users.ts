@@ -33,7 +33,10 @@ const userSelect = {
   role: true,
   division: true,
   active: true,
+  lastLoginAt: true,
+  lastActiveAt: true,
   createdAt: true,
+  updatedAt: true,
   _count: { select: { workingTickets: true } },
 } satisfies Prisma.UserSelect;
 

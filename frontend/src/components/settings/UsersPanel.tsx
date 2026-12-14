@@ -12,15 +12,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { useOrgConfig } from '@/hooks/useOrgName';
 import type { ManagedUser, Role } from '@/lib/types';
-
-const DIVISIONS = [
-  'NOC IP Core',
-  'Direktorat Operasional',
-  'Direktorat Infrastruktur',
-  'Direktorat Komersil',
-  'Direktorat Technical',
-];
 
 type FormState = {
   name: string;
@@ -36,12 +29,33 @@ const emptyForm: FormState = {
   email: '',
   password: '',
   role: 'ENGINEER',
-  division: 'NOC IP Core',
+  division: '',
   active: true,
 };
 
+function timeAgo(iso?: string | null): string {
+  if (!iso) return 'never';
+  const diff = Date.now() - new Date(iso).getTime();
+  if (Number.isNaN(diff)) return 'never';
+  const s = Math.max(0, Math.floor(diff / 1000));
+  if (s < 60) return 'just now';
+  const m = Math.floor(s / 60);
+  if (m < 60) return `${m}m ago`;
+  const h = Math.floor(m / 60);
+  if (h < 24) return `${h}h ago`;
+  const d = Math.floor(h / 24);
+  if (d < 30) return `${d}d ago`;
+  return new Date(iso).toLocaleDateString();
+}
+
+function isOnline(iso?: string | null): boolean {
+  if (!iso) return false;
+  return Date.now() - new Date(iso).getTime() < 5 * 60 * 1000;
+}
+
 export function UsersPanel() {
   const { user: me } = useAuth();
+  const { divisions, role_labels } = useOrgConfig();
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
   const [open, setOpen] = useState(false);
@@ -52,6 +66,7 @@ export function UsersPanel() {
   const { data, isLoading } = useQuery({
     queryKey: ['users'],
     queryFn: () => api.get<{ users: ManagedUser[] }>('/api/users'),
+    refetchInterval: 30_000,
   });
 
   const users = data?.users ?? [];
@@ -71,7 +86,7 @@ export function UsersPanel() {
 
   const openCreate = () => {
     setEditing(null);
-    setForm(emptyForm);
+    setForm({ ...emptyForm, division: divisions[0] ?? '' });
     setOpen(true);
   };
 
@@ -82,7 +97,7 @@ export function UsersPanel() {
       email: u.email,
       password: '',
       role: u.role,
-      division: u.division ?? 'NOC IP Core',
+      division: u.division ?? divisions[0] ?? '',
       active: u.active,
     });
     setOpen(true);
@@ -144,6 +159,8 @@ export function UsersPanel() {
   };
 
   const isSelf = editing?.id === me?.id;
+  const divisionOptions =
+    form.division && !divisions.includes(form.division) ? [form.division, ...divisions] : divisions;
 
   return (
     <Card>
@@ -199,6 +216,15 @@ export function UsersPanel() {
                   <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
                     <Badge variant={u.role === 'MANAGER' ? 'purple' : 'info'}>{u.role}</Badge>
                     <Badge variant={u.active ? 'success' : 'muted'}>{u.active ? 'Active' : 'Inactive'}</Badge>
+                    <span
+                      className="flex items-center gap-1 text-[11px] text-muted-foreground"
+                      title={`Last login: ${u.lastLoginAt ? new Date(u.lastLoginAt).toLocaleString() : 'never'}`}
+                    >
+                      <span
+                        className={`h-1.5 w-1.5 rounded-full ${isOnline(u.lastActiveAt) ? 'bg-emerald-500' : 'bg-muted-foreground/40'}`}
+                      />
+                      {isOnline(u.lastActiveAt) ? 'Online' : `Last active ${timeAgo(u.lastActiveAt)}`}
+                    </span>
                     <span className="text-[11px] text-muted-foreground">{u.division ?? '—'}</span>
                     <span className="text-[11px] text-muted-foreground">
                       · {u._count?.workingTickets ?? 0} tickets
@@ -256,7 +282,7 @@ export function UsersPanel() {
                 autoComplete="new-password"
                 value={form.password}
                 onChange={(e) => setForm((f) => ({ ...f, password: e.target.value }))}
-                placeholder={editing ? 'Leave blank to keep unchanged' : 'At least 6 characters'}
+                placeholder={editing ? 'Leave blank to keep unchanged' : 'At least 8 characters'}
               />
             </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
@@ -269,8 +295,8 @@ export function UsersPanel() {
                 >
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="ENGINEER">ENGINEER · NOC Staff</SelectItem>
-                    <SelectItem value="MANAGER">MANAGER · IP Core Lead</SelectItem>
+                    <SelectItem value="ENGINEER">{role_labels.ENGINEER}</SelectItem>
+                    <SelectItem value="MANAGER">{role_labels.MANAGER}</SelectItem>
                   </SelectContent>
                 </Select>
                 {isSelf && <p className="text-[10px] text-muted-foreground">You cannot change your own role.</p>}
@@ -280,7 +306,7 @@ export function UsersPanel() {
                 <Select value={form.division} onValueChange={(v) => setForm((f) => ({ ...f, division: v }))}>
                   <SelectTrigger><SelectValue /></SelectTrigger>
                   <SelectContent>
-                    {DIVISIONS.map((d) => (
+                    {divisionOptions.map((d) => (
                       <SelectItem key={d} value={d}>{d}</SelectItem>
                     ))}
                   </SelectContent>

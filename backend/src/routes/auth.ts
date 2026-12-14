@@ -28,6 +28,11 @@ export async function authRoutes(app: FastifyInstance) {
     if (!user || !user.active) throw unauthorized('Invalid credentials');
     const ok = await bcrypt.compare(password, user.passwordHash);
     if (!ok) throw unauthorized('Invalid credentials');
+    const now = new Date();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: now, lastActiveAt: now },
+    });
     const token = app.jwt.sign(
       { sub: user.id, role: user.role, name: user.name, email: user.email },
       { expiresIn: env.JWT_EXPIRES },
@@ -89,6 +94,11 @@ export async function authRoutes(app: FastifyInstance) {
     if (!body.success) throw badRequest('Invalid email');
     const user = await prisma.user.findUnique({ where: { email: body.data.email.toLowerCase() } });
     if (!user || !user.active) throw unauthorized('Demo user not found');
+    const now = new Date();
+    await prisma.user.update({
+      where: { id: user.id },
+      data: { lastLoginAt: now, lastActiveAt: now },
+    });
     const token = app.jwt.sign(
       { sub: user.id, role: user.role, name: user.name, email: user.email },
       { expiresIn: env.JWT_EXPIRES },

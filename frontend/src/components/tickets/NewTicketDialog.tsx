@@ -12,6 +12,7 @@ import { AttachmentPill } from '@/components/AttachmentViewer';
 import { api, uploadFiles } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCategories } from '@/hooks/useCategories';
+import { useOrgConfig } from '@/hooks/useOrgName';
 import type { Category, Priority, Ticket } from '@/lib/types';
 
 interface NewTicketDialogProps {
@@ -22,6 +23,7 @@ interface NewTicketDialogProps {
 
 export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDialogProps) {
   const { user } = useAuth();
+  const { divisions } = useOrgConfig();
   const queryClient = useQueryClient();
   const [submitting, setSubmitting] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -34,7 +36,7 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
     title: '',
     description: '',
     requesterName: user?.name ?? '',
-    requesterDivision: user?.division ?? 'NOC IP Core',
+    requesterDivision: user?.division ?? divisions[0] ?? '',
     customerServiceId: '',
     helpdeskTicketId: '',
     complexityWeight: '3',
@@ -63,7 +65,7 @@ export function NewTicketDialog({ open, onOpenChange, onCreated }: NewTicketDial
       title: '',
       description: '',
       requesterName: user?.name ?? '',
-      requesterDivision: user?.division ?? 'NOC IP Core',
+      requesterDivision: user?.division ?? divisions[0] ?? '',
       customerServiceId: '',
       helpdeskTicketId: '',
       complexityWeight: '3',

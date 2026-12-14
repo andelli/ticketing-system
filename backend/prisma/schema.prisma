@@ -49,6 +49,8 @@ model User {
   role          Role
   division      String?
   active        Boolean  @default(true)
+  lastLoginAt   DateTime?
+  lastActiveAt  DateTime?
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
 

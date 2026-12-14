@@ -10,13 +10,7 @@ import { AttachmentPill } from '@/components/AttachmentViewer';
 import { uploadFiles } from '@/lib/api';
 import { api } from '@/lib/api';
 import type { Attachment } from '@/lib/types';
-
-const DIVISIONS = [
-  'Direktorat Operasional',
-  'Direktorat Infrastruktur',
-  'Direktorat Komersil',
-  'Direktorat Technical',
-];
+import { useOrgConfig } from '@/hooks/useOrgName';
 
 interface IsrResult {
   ticketId: string;
@@ -26,6 +20,7 @@ interface IsrResult {
 }
 
 export function IsrForm({ onTrack }: { onTrack: (ticketId: string) => void }) {
+  const { divisions } = useOrgConfig();
   const [form, setForm] = useState({
     requesterName: '',
     requesterDivision: '',
@@ -129,7 +124,7 @@ export function IsrForm({ onTrack }: { onTrack: (ticketId: string) => void }) {
           <Select value={form.requesterDivision} onValueChange={(v) => setForm((f) => ({ ...f, requesterDivision: v }))}>
             <SelectTrigger><SelectValue placeholder="Select division" /></SelectTrigger>
             <SelectContent>
-              {DIVISIONS.map((d) => (
+              {divisions.map((d) => (
                 <SelectItem key={d} value={d}>{d}</SelectItem>
               ))}
             </SelectContent>

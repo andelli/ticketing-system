@@ -40,12 +40,12 @@ export async function settingsRoutes(app: FastifyInstance) {
       .safeParse(request.body);
     if (!parsed.success) throw badRequest('Invalid settings payload');
 
-    const ALLOWED_SETTINGS = new Set(['org_name', 'ticket_id_format', 'webhook_url']);
+    const ALLOWED_SETTINGS = new Set(['org_name', 'ticket_id_format', 'webhook_url', 'divisions', 'role_labels']);
     const entries = Object.entries(parsed.data.settings);
     if (entries.length > 10) throw badRequest('Too many settings in one request');
     for (const [key, value] of entries) {
       if (!ALLOWED_SETTINGS.has(key)) throw badRequest(`Unknown setting: ${key}`);
-      if (value.length > 2048) throw badRequest(`Setting ${key} is too long`);
+      if (value.length > 4096) throw badRequest(`Setting ${key} is too long`);
     }
 
     if (parsed.data.settings.ticket_id_format) {
@@ -53,7 +53,48 @@ export async function settingsRoutes(app: FastifyInstance) {
       if (errs.length) throw badRequest(errs.join('; '));
     }
 
-    for (const [key, value] of entries) {
+    const next: Record<string, string> = { ...parsed.data.settings };
+
+    if (next.divisions !== undefined) {
+      let arr: unknown;
+      try {
+        arr = JSON.parse(next.divisions);
+      } catch {
+        throw badRequest('divisions must be a JSON array');
+      }
+      if (
+        !Array.isArray(arr) ||
+        arr.length === 0 ||
+        arr.length > 50 ||
+        !arr.every((d) => typeof d === 'string' && d.trim().length > 0 && d.trim().length <= 80)
+      ) {
+        throw badRequest('divisions must be a non-empty JSON array of strings (max 50, each max 80 chars)');
+      }
+      next.divisions = JSON.stringify([...new Set((arr as string[]).map((d) => d.trim()))]);
+    }
+
+    if (next.role_labels !== undefined) {
+      let obj: Record<string, unknown>;
+      try {
+        obj = JSON.parse(next.role_labels) as Record<string, unknown>;
+      } catch {
+        throw badRequest('role_labels must be a JSON object');
+      }
+      if (
+        !obj ||
+        typeof obj.ENGINEER !== 'string' ||
+        typeof obj.MANAGER !== 'string' ||
+        !obj.ENGINEER.trim() ||
+        !obj.MANAGER.trim() ||
+        obj.ENGINEER.trim().length > 80 ||
+        obj.MANAGER.trim().length > 80
+      ) {
+        throw badRequest('role_labels must contain ENGINEER and MANAGER strings (max 80 chars)');
+      }
+      next.role_labels = JSON.stringify({ ENGINEER: obj.ENGINEER.trim(), MANAGER: obj.MANAGER.trim() });
+    }
+
+    for (const [key, value] of Object.entries(next)) {
       await setSetting(key, value);
     }
     await writeAudit(prisma, {

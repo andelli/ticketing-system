@@ -93,7 +93,7 @@ export async function buildApp(): Promise<FastifyInstance> {
 
     const dbUser = await prisma.user.findUnique({
       where: { id: userId },
-      select: { id: true, name: true, email: true, role: true, active: true },
+      select: { id: true, name: true, email: true, role: true, active: true, lastActiveAt: true },
     });
     if (!dbUser || !dbUser.active) throw unauthorized('Account is inactive or not found');
 
@@ -103,6 +103,14 @@ export async function buildApp(): Promise<FastifyInstance> {
       name: dbUser.name,
       email: dbUser.email,
     };
+
+    // Record activity at most once per minute to keep the manager "last active"
+    // view fresh without a write on every request.
+    if (!dbUser.lastActiveAt || Date.now() - dbUser.lastActiveAt.getTime() > 60_000) {
+      void prisma.user
+        .update({ where: { id: dbUser.id }, data: { lastActiveAt: new Date() } })
+        .catch(() => {});
+    }
   });
 
   app.decorate('requireManager', async (request) => {

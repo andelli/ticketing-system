@@ -3,7 +3,39 @@ import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { badRequest, notFound } from '../lib/errors.js';
 import { createTicket } from '../services/tickets.js';
-import { getAllSettings, DEFAULT_SETTINGS } from '../lib/settings.js';
+import {
+  getAllSettings,
+  DEFAULT_SETTINGS,
+  DEFAULT_DIVISIONS,
+  DEFAULT_ROLE_LABELS,
+} from '../lib/settings.js';
+
+function parseDivisions(raw?: string): string[] {
+  try {
+    const v = JSON.parse(raw ?? '');
+    if (Array.isArray(v) && v.length) {
+      return v
+        .filter((x): x is string => typeof x === 'string' && x.trim().length > 0)
+        .map((x) => x.trim());
+    }
+  } catch {
+    /* fall through */
+  }
+  return DEFAULT_DIVISIONS;
+}
+
+function parseRoleLabels(raw?: string): { ENGINEER: string; MANAGER: string } {
+  try {
+    const v = JSON.parse(raw ?? '') as Record<string, unknown>;
+    return {
+      ENGINEER:
+        typeof v.ENGINEER === 'string' && v.ENGINEER.trim() ? v.ENGINEER.trim() : DEFAULT_ROLE_LABELS.ENGINEER,
+      MANAGER: typeof v.MANAGER === 'string' && v.MANAGER.trim() ? v.MANAGER.trim() : DEFAULT_ROLE_LABELS.MANAGER,
+    };
+  } catch {
+    return { ...DEFAULT_ROLE_LABELS };
+  }
+}
 
 const isrSchema = z.object({
   requesterName: z.string().min(2),
@@ -19,9 +51,12 @@ const isrSchema = z.object({
 
 export async function publicRoutes(app: FastifyInstance) {
   app.get('/settings', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async () => {
-    const settings = await getAllSettings();
-    const orgName = settings.org_name?.trim() || DEFAULT_SETTINGS.org_name;
-    return { org_name: orgName };
+    const merged = { ...DEFAULT_SETTINGS, ...(await getAllSettings()) };
+    return {
+      org_name: merged.org_name?.trim() || DEFAULT_SETTINGS.org_name,
+      divisions: parseDivisions(merged.divisions),
+      role_labels: parseRoleLabels(merged.role_labels),
+    };
   });
 
   app.post('/isr', { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } }, async (request, reply) => {
