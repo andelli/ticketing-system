@@ -11,11 +11,19 @@ const loginSchema = z.object({
   password: z.string().min(1),
 });
 
-const publicUser = (u: { id: string; name: string; email: string; role: string; division: string | null }) => ({
+const publicUser = (u: {
+  id: string;
+  name: string;
+  email: string;
+  role: string;
+  title: string | null;
+  division: string | null;
+}) => ({
   id: u.id,
   name: u.name,
   email: u.email,
   role: u.role,
+  title: u.title,
   division: u.division,
 });
 
@@ -83,7 +91,7 @@ export async function authRoutes(app: FastifyInstance) {
     const users = await prisma.user.findMany({
       where: { active: true },
       orderBy: [{ role: 'asc' }, { name: 'asc' }],
-      select: { id: true, name: true, email: true, role: true, division: true },
+      select: { id: true, name: true, email: true, role: true, title: true, division: true },
     });
     return { enabled: true, password: 'Demo123!', users: users.map(publicUser) };
   });
@@ -110,7 +118,7 @@ export async function authRoutes(app: FastifyInstance) {
     const users = await prisma.user.findMany({
       where: { role: 'ENGINEER', active: true },
       orderBy: { name: 'asc' },
-      select: { id: true, name: true, email: true, role: true, division: true },
+      select: { id: true, name: true, email: true, role: true, title: true, division: true },
     });
     return { engineers: users.map(publicUser) };
   });
@@ -119,7 +127,7 @@ export async function authRoutes(app: FastifyInstance) {
     const users = await prisma.user.findMany({
       where: { active: true, role: { in: ['ENGINEER', 'MANAGER'] } },
       orderBy: [{ role: 'asc' }, { name: 'asc' }],
-      select: { id: true, name: true, email: true, role: true, division: true },
+      select: { id: true, name: true, email: true, role: true, title: true, division: true },
     });
     return { staff: users.map(publicUser) };
   });

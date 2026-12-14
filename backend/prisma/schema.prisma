@@ -47,6 +47,7 @@ model User {
   email         String   @unique
   passwordHash  String
   role          Role
+  title         String?
   division      String?
   active        Boolean  @default(true)
   lastLoginAt   DateTime?

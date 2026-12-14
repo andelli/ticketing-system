@@ -13,6 +13,7 @@ const createSchema = z.object({
   email: z.string().email(),
   password: z.string().min(8),
   role: roleEnum,
+  title: z.string().trim().max(80).optional().nullable(),
   division: z.string().optional().nullable(),
   active: z.boolean().optional(),
 });
@@ -22,6 +23,7 @@ const updateSchema = z.object({
   email: z.string().email().optional(),
   password: z.string().min(8).optional().or(z.literal('')),
   role: roleEnum.optional(),
+  title: z.string().trim().max(80).optional().nullable(),
   division: z.string().optional().nullable(),
   active: z.boolean().optional(),
 });
@@ -31,6 +33,7 @@ const userSelect = {
   name: true,
   email: true,
   role: true,
+  title: true,
   division: true,
   active: true,
   lastLoginAt: true,
@@ -79,6 +82,7 @@ export async function userRoutes(app: FastifyInstance) {
         email,
         passwordHash,
         role: data.role,
+        title: data.title?.trim() || null,
         division: data.division?.trim() || null,
         active: data.active ?? true,
       },
@@ -137,6 +141,7 @@ export async function userRoutes(app: FastifyInstance) {
     if (payload.name !== undefined) data.name = payload.name.trim();
     if (payload.email !== undefined) data.email = email;
     if (payload.role !== undefined) data.role = payload.role;
+    if (payload.title !== undefined) data.title = payload.title?.trim() || null;
     if (payload.division !== undefined) data.division = payload.division?.trim() || null;
     if (payload.active !== undefined) data.active = payload.active;
     if (payload.password) data.passwordHash = await bcrypt.hash(payload.password, 10);

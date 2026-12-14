@@ -20,6 +20,7 @@ type FormState = {
   email: string;
   password: string;
   role: Role;
+  title: string;
   division: string;
   active: boolean;
 };
@@ -29,6 +30,7 @@ const emptyForm: FormState = {
   email: '',
   password: '',
   role: 'ENGINEER',
+  title: '',
   division: '',
   active: true,
 };
@@ -97,6 +99,7 @@ export function UsersPanel() {
       email: u.email,
       password: '',
       role: u.role,
+      title: u.title ?? '',
       division: u.division ?? divisions[0] ?? '',
       active: u.active,
     });
@@ -122,6 +125,7 @@ export function UsersPanel() {
         name: form.name.trim(),
         email: form.email.trim(),
         role: form.role,
+        title: form.title.trim(),
         division: form.division,
         active: form.active,
       };
@@ -214,6 +218,7 @@ export function UsersPanel() {
                   </div>
 
                   <div className="flex flex-wrap items-center gap-1.5 sm:ml-auto">
+                    {u.title ? <Badge variant="outline" className="text-[10px]">{u.title}</Badge> : null}
                     <Badge variant={u.role === 'MANAGER' ? 'purple' : 'info'}>{u.role}</Badge>
                     <Badge variant={u.active ? 'success' : 'muted'}>{u.active ? 'Active' : 'Inactive'}</Badge>
                     <span
@@ -285,9 +290,17 @@ export function UsersPanel() {
                 placeholder={editing ? 'Leave blank to keep unchanged' : 'At least 8 characters'}
               />
             </div>
+            <div className="grid gap-1.5">
+              <Label>Role Name / Title</Label>
+              <Input
+                value={form.title}
+                onChange={(e) => setForm((f) => ({ ...f, title: e.target.value }))}
+                placeholder="e.g. Core Network Engineer, NOC Shift Lead"
+              />
+            </div>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               <div className="grid gap-1.5">
-                <Label>Role</Label>
+                <Label>Permission</Label>
                 <Select
                   value={form.role}
                   onValueChange={(v) => setForm((f) => ({ ...f, role: v as Role }))}
@@ -299,7 +312,7 @@ export function UsersPanel() {
                     <SelectItem value="MANAGER">{role_labels.MANAGER}</SelectItem>
                   </SelectContent>
                 </Select>
-                {isSelf && <p className="text-[10px] text-muted-foreground">You cannot change your own role.</p>}
+                {isSelf && <p className="text-[10px] text-muted-foreground">You cannot change your own permission.</p>}
               </div>
               <div className="grid gap-1.5">
                 <Label>Division</Label>

@@ -279,13 +279,14 @@ export function SettingsPage() {
               <CardHeader>
                 <CardTitle>Roles &amp; Divisions</CardTitle>
                 <CardDescription>
-                  Customize the role labels and division options shown in Users &amp; Roles and the public ISR form.
+                  The two access levels stay fixed to MANAGER and ENGINEER — customize their display labels and the
+                  division options here. Per-user role names (titles) are set in Users &amp; Roles.
                 </CardDescription>
               </CardHeader>
               <CardContent className="space-y-3">
                 <div className="grid gap-3 sm:grid-cols-2">
                   <div className="grid gap-1.5">
-                    <Label>ENGINEER role label</Label>
+                    <Label>ENGINEER permission label</Label>
                     <Input
                       value={roleEngineer}
                       onChange={(e) => setRoleEngineer(e.target.value)}
@@ -293,7 +294,7 @@ export function SettingsPage() {
                     />
                   </div>
                   <div className="grid gap-1.5">
-                    <Label>MANAGER role label</Label>
+                    <Label>MANAGER permission label</Label>
                     <Input
                       value={roleManager}
                       onChange={(e) => setRoleManager(e.target.value)}

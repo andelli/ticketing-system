@@ -20,6 +20,7 @@ export interface User {
   name: string;
   email: string;
   role: Role;
+  title?: string | null;
   division: string | null;
 }
 
@@ -233,6 +234,7 @@ export interface ManagedUser {
   name: string;
   email: string;
   role: Role;
+  title: string | null;
   division: string | null;
   active: boolean;
   lastLoginAt: string | null;
