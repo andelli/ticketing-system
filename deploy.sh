@@ -66,6 +66,7 @@ set_env_line() {
   else
     printf '%s=%s\n' "$key" "$value" >> "$file"
   fi
+  chmod 600 "$file" 2>/dev/null || true
 }
 
 # True when a secret is empty, the template placeholder, or a literal <...> snippet.
