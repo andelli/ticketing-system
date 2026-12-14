@@ -12,8 +12,6 @@ anti-ticket-farming staff KPIs.
 - **Exports:** Manager-only `.xlsx` (ExcelJS) & `.csv` for ticket logs and staff KPI
 - **UI language:** English throughout the interface, including networking terms (BGP, ASN, RCA, MTTA, MTTR, SLA, CRQ, ISR, INC, ACT)
 
-> Konteks lengkap proyek, keputusan, dan riwayat perubahan: [CONTEXT.md](./CONTEXT.md)
-
 ---
 
 ## Feature map
@@ -62,7 +60,6 @@ anti-ticket-farming staff KPIs.
 ├── docker-compose.staging.yml
 ├── docker-compose.prod.yml
 ├── deploy.sh
-├── CONTEXT.md
 ├── .env.dev.example
 ├── .env.staging.example
 └── .env.prod.example
@@ -135,8 +132,8 @@ npm run dev                      # http://localhost:5173 (proxies /api & /upload
 ```
 
 **Demo credentials** (seed): `manager@ipcore.local` / `Demo123!`, `budi@ipcore.local` / `Demo123!`
-(plus rizky/dewi/agus). The demo quick-switcher is controlled by `ENABLE_DEMO_LOGIN`
-(defaults to on for `development`/`staging`, off for `production`).
+(plus rizky/dewi/agus). The demo quick-switcher is controlled by `ENABLE_DEMO_LOGIN`; it is
+enabled in the provided dev/staging env templates and always disabled when `APP_ENV=production`.
 
 Production build check:
 
@@ -168,6 +165,101 @@ demo login enabled. Production uses isolated `ipcore_*_prod` volumes, `ENABLE_SE
 `restart: always`, and `APP_ENV=production`.
 
 Nginx reverse-proxies `/api`, `/api/events` (SSE, buffering off), `/uploads`, with `client_max_body_size 50M`.
+
+### Production deployment — step by step
+
+1. **Server prerequisites** — Docker Engine, Compose plugin, git, openssl, curl.
+   ```bash
+   docker --version && docker compose version
+   ```
+
+2. **Get the code**
+   ```bash
+   git clone git@github.com:andelli/ticketing-system.git
+   cd ticketing-system
+   git log --oneline -3
+   ```
+
+3. **Create `.env.prod`** (the first `deploy.sh prod` run generates one with random secrets; or start from the template):
+   ```bash
+   cp .env.prod.example .env.prod
+   chmod 600 .env.prod
+   ```
+   Required values:
+   ```ini
+   APP_ENV=production
+   APP_PORT=4000
+   APP_HTTP_PORT=80
+   JWT_SECRET=<openssl rand -hex 32>          # REQUIRED, >= 32 chars
+   POSTGRES_USER=ipcore
+   POSTGRES_PASSWORD=<strong random>          # openssl rand -hex 18
+   POSTGRES_DB=ipcore
+   ENABLE_SEEDER=false
+   ENABLE_DEMO_LOGIN=false
+   CORS_ORIGIN=                               # leave empty for same-origin via nginx
+   UPLOAD_DIR=/data/uploads
+   MAX_UPLOAD_BYTES=26214400
+   PUBLIC_BASE_URL=https://tickets.example.com
+   BOOTSTRAP_MANAGER_NAME=Manager
+   BOOTSTRAP_MANAGER_EMAIL=admin@example.com
+   BOOTSTRAP_MANAGER_PASSWORD=<strong password>   # first MANAGER only
+   VITE_APP_ENV=production
+   ```
+   > The backend refuses to start when `APP_ENV=production` and `JWT_SECRET` is missing, the
+   > insecure default, or shorter than 32 characters.
+
+4. **Deploy**
+   ```bash
+   ./deploy.sh prod
+   # non-interactive:
+   DEPLOY_CONFIRM=yes ./deploy.sh prod
+   ```
+   This builds the images, starts the isolated `ipcore-ticketing-prod` stack, applies
+   `prisma migrate deploy`, creates the first MANAGER from `BOOTSTRAP_MANAGER_*`, and waits on `/api/health`.
+
+5. **Secure the first account** — sign in with the printed credentials, change the password,
+   then clear `BOOTSTRAP_MANAGER_PASSWORD` in `.env.prod`.
+
+6. **TLS / public access** — the nginx container listens on `:80`. Put it behind a TLS reverse proxy
+   (nginx/Caddy) or a Cloudflare Tunnel pointing at `http://127.0.0.1:80`. Never expose PostgreSQL or
+   the backend port publicly; the prod compose only publishes the frontend port.
+
+7. **Verify**
+   ```bash
+   docker compose --env-file .env.prod -f docker-compose.prod.yml ps
+   curl -fsS http://127.0.0.1/api/health
+   curl -sI http://127.0.0.1/ | grep -Ei 'content-security|x-frame|strict-transport|x-content-type'
+   ```
+
+8. **Update**
+   ```bash
+   git pull origin main
+   ./deploy.sh prod      # rebuild + migrate
+   ```
+
+9. **Backups** (schedule via cron)
+   ```bash
+   docker exec ipcore_db_prod pg_dump -U ipcore ipcore > backup_$(date +%F).sql
+   docker run --rm -v ipcore_uploads_prod:/data -v "$PWD":/b alpine tar czf /b/uploads_$(date +%F).tgz /data
+   ```
+
+10. **Rollback**
+    ```bash
+    git log --oneline -10
+    git checkout <previous-commit>
+    ./deploy.sh prod
+    ```
+    Database migrations are not rolled back automatically; review `prisma migrate` if the schema changed.
+
+**Post-deploy security checklist**
+
+- `JWT_SECRET` is random and >= 32 chars; `.env.prod` is mode `600`; `POSTGRES_PASSWORD` is strong.
+- `ENABLE_DEMO_LOGIN=false` and `ENABLE_SEEDER=false`.
+- `CORS_ORIGIN` is empty (same-origin) or an explicit domain list — never `*` in production.
+- Only 80/443 (or the tunnel) are public; the database and backend stay internal.
+- Bootstrap password changed and `BOOTSTRAP_MANAGER_PASSWORD` cleared.
+- Rate limits are active (login 10/min, public ISR 8/min, public uploads 10/min, tracking 30/min);
+  adjust if many users share one NAT IP.
 
 ### Production with an empty database (no demo data)
 
