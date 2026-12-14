@@ -5,6 +5,7 @@ import {
   ChevronDown,
   Command as CommandIcon,
   Inbox,
+  KeyRound,
   LayoutDashboard,
   LayoutGrid,
   LogOut,
@@ -27,6 +28,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { CommandPalette } from '@/components/CommandPalette';
 import { EmergencyDialog } from '@/components/EmergencyDialog';
+import { ChangePasswordDialog } from '@/components/layout/ChangePasswordDialog';
 import { useAuth } from '@/lib/auth';
 import { useRealtime } from '@/hooks/useRealtime';
 import { useTheme } from '@/lib/theme';
@@ -115,6 +117,7 @@ export function AppShell() {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [emergencyOpen, setEmergencyOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [passwordOpen, setPasswordOpen] = useState(false);
   const now = useClock();
 
   useRealtime(true);
@@ -186,6 +189,16 @@ export function AppShell() {
                   <div className="truncate text-[11px] text-muted-foreground">{user?.email}</div>
                 </div>
               </div>
+              <Button
+                variant="outline"
+                className="mb-2 w-full justify-start"
+                onClick={() => {
+                  setMobileOpen(false);
+                  setPasswordOpen(true);
+                }}
+              >
+                <KeyRound className="h-4 w-4" /> Change password
+              </Button>
               <Button
                 variant="outline"
                 className="w-full justify-start text-destructive hover:bg-red-50 hover:text-red-700 dark:hover:bg-red-500/10"
@@ -269,6 +282,9 @@ export function AppShell() {
                   </DropdownMenuItem>
                 )}
                 <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setPasswordOpen(true)}>
+                  <KeyRound className="h-4 w-4" /> Change password
+                </DropdownMenuItem>
                 <DropdownMenuItem
                   className="text-red-600 focus:text-red-700 dark:text-red-400"
                   onClick={() => {
@@ -290,6 +306,7 @@ export function AppShell() {
 
       <CommandPalette open={paletteOpen} onOpenChange={setPaletteOpen} onEmergency={() => setEmergencyOpen(true)} />
       <EmergencyDialog open={emergencyOpen} onOpenChange={setEmergencyOpen} />
+      <ChangePasswordDialog open={passwordOpen} onOpenChange={setPasswordOpen} />
     </div>
   );
 }

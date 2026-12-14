@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { env, demoEnabled } from '../env.js';
 import { badRequest, unauthorized } from '../lib/errors.js';
+import { writeAudit } from '../lib/audit.js';
 
 const loginSchema = z.object({
   email: z.string().email(),
@@ -33,6 +34,38 @@ export async function authRoutes(app: FastifyInstance) {
     );
     return { token, user: publicUser(user) };
   });
+
+  app.post(
+    '/change-password',
+    { preHandler: [app.authenticate], config: { rateLimit: { max: 5, timeWindow: '1 minute' } } },
+    async (request) => {
+      const parsed = z
+        .object({ currentPassword: z.string().min(1), newPassword: z.string().min(8) })
+        .safeParse(request.body);
+      if (!parsed.success) throw badRequest('New password must be at least 8 characters');
+
+      const user = await prisma.user.findUnique({ where: { id: request.user.sub } });
+      if (!user || !user.active) throw unauthorized();
+      const ok = await bcrypt.compare(parsed.data.currentPassword, user.passwordHash);
+      if (!ok) throw badRequest('Current password is incorrect');
+      if (parsed.data.currentPassword === parsed.data.newPassword) {
+        throw badRequest('New password must be different from the current password');
+      }
+
+      await prisma.user.update({
+        where: { id: user.id },
+        data: { passwordHash: await bcrypt.hash(parsed.data.newPassword, 10) },
+      });
+      await writeAudit(prisma, {
+        userId: user.id,
+        userName: user.name,
+        action: 'PASSWORD_CHANGED',
+        field: 'user',
+        metadata: { selfService: true },
+      });
+      return { ok: true };
+    },
+  );
 
   app.get('/me', { preHandler: [app.authenticate] }, async (request) => {
     const user = await prisma.user.findUnique({ where: { id: request.user.sub } });

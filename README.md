@@ -294,6 +294,7 @@ docker volume rm ipcore_pgdata_prod ipcore_uploads_prod
 ```
 POST  /api/auth/login                    GET  /api/auth/me
 GET   /api/auth/demo-users               POST /api/auth/demo-login
+POST  /api/auth/change-password          (self-service, any authenticated user)
 GET   /api/auth/staff                    GET  /api/auth/engineers
 POST  /api/public/isr                    GET  /api/public/track/:ticketId
 

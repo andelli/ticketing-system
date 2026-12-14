@@ -93,12 +93,12 @@ export function UsersPanel() {
       toast.error('Name and email are required');
       return;
     }
-    if (!editing && form.password.length < 6) {
-      toast.error('Password must be at least 6 characters');
+    if (!editing && form.password.length < 8) {
+      toast.error('Password must be at least 8 characters');
       return;
     }
-    if (form.password && form.password.length < 6) {
-      toast.error('Password must be at least 6 characters');
+    if (form.password && form.password.length < 8) {
+      toast.error('Password must be at least 8 characters');
       return;
     }
     setSaving(true);
