@@ -76,6 +76,19 @@ needs_secret() {
   esac
 }
 
+# Read a single KEY from the env file without sourcing it. Values may contain
+# spaces (e.g. BOOTSTRAP_MANAGER_NAME="IP Core Manager") which would break `source`.
+get_env() {
+  local key="$1" line
+  line="$(grep -E "^[[:space:]]*(export[[:space:]]+)?${key}=" "$ENV_FILE" | tail -1 || true)"
+  line="${line#*=}"
+  case "$line" in
+    \"*\") line="${line#\"}"; line="${line%\"}" ;;
+    \'*\') line="${line#\'}"; line="${line%\'}" ;;
+  esac
+  printf '%s' "$line"
+}
+
 GENERATED_ENV=0
 if [[ ! -f "$ENV_FILE" ]]; then
   GENERATED_ENV=1
@@ -113,7 +126,7 @@ POSTGRES_PASSWORD=${POSTGRES_PASSWORD}
 POSTGRES_DB=ipcore
 ENABLE_SEEDER=${SEEDER}
 ENABLE_DEMO_LOGIN=${DEMO_LOGIN}
-BOOTSTRAP_MANAGER_NAME=${BOOTSTRAP_NAME}
+BOOTSTRAP_MANAGER_NAME="${BOOTSTRAP_NAME}"
 BOOTSTRAP_MANAGER_EMAIL=${BOOTSTRAP_EMAIL}
 BOOTSTRAP_MANAGER_PASSWORD=${BOOTSTRAP_PASSWORD}
 UPLOAD_DIR=/data/uploads
@@ -127,14 +140,14 @@ EOF
 else
   echo "[deploy] Menggunakan ${ENV_FILE} yang sudah ada."
   # Auto-heal empty / placeholder secrets so secrets never need to be pasted by hand.
-  CUR_JWT="$(grep -E '^JWT_SECRET=' "$ENV_FILE" | head -1 | cut -d= -f2- || true)"
-  CUR_PW="$(grep -E '^POSTGRES_PASSWORD=' "$ENV_FILE" | head -1 | cut -d= -f2- || true)"
+  CUR_JWT="$(get_env JWT_SECRET)"
+  CUR_PW="$(get_env POSTGRES_PASSWORD)"
   if needs_secret "$CUR_JWT"; then
     if [[ -w "$ENV_FILE" ]]; then
       set_env_line JWT_SECRET "$(gen_hex 32)" "$ENV_FILE"
       echo "[deploy] JWT_SECRET kosong/contoh -> digenerate otomatis (>= 32 char)."
     else
-      echo "WARNING: ${ENV_FILE} tidak writable; set JWT_SECRET manual (openssl rand -hex 32)." >&2
+      echo "WARNING: ${ENV_FILE} tidak writable. Jalankan: sudo chown $(id -un) ${ENV_FILE} lalu ulangi." >&2
     fi
   fi
   if needs_secret "$CUR_PW"; then
@@ -142,13 +155,17 @@ else
       set_env_line POSTGRES_PASSWORD "$(gen_hex 18)" "$ENV_FILE"
       echo "[deploy] POSTGRES_PASSWORD kosong/contoh -> digenerate otomatis."
     else
-      echo "WARNING: ${ENV_FILE} tidak writable; set POSTGRES_PASSWORD manual (openssl rand -hex 18)." >&2
+      echo "WARNING: ${ENV_FILE} tidak writable. Jalankan: sudo chown $(id -un) ${ENV_FILE} lalu ulangi." >&2
     fi
   fi
 fi
 
-# shellcheck disable=SC1090
-set -a; source "$ENV_FILE"; set +a
+# Parse the env file (do NOT `source` it: unquoted spaces would execute words).
+JWT_SECRET="$(get_env JWT_SECRET)"
+POSTGRES_PASSWORD="$(get_env POSTGRES_PASSWORD)"
+APP_HTTP_PORT="$(get_env APP_HTTP_PORT)"
+BOOTSTRAP_MANAGER_EMAIL="$(get_env BOOTSTRAP_MANAGER_EMAIL)"
+BOOTSTRAP_MANAGER_PASSWORD="$(get_env BOOTSTRAP_MANAGER_PASSWORD)"
 
 if [[ -z "${POSTGRES_PASSWORD:-}" || -z "${JWT_SECRET:-}" ]]; then
   echo "ERROR: POSTGRES_PASSWORD / JWT_SECRET kosong di ${ENV_FILE}" >&2
