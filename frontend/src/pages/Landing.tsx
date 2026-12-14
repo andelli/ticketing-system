@@ -10,9 +10,12 @@ import { IsrForm } from '@/components/public/IsrForm';
 import { TrackerForm } from '@/components/public/TrackerForm';
 import { useAuth } from '@/lib/auth';
 import { useTheme } from '@/lib/theme';
+import { envLabel } from '@/lib/env';
+import { useOrgName } from '@/hooks/useOrgName';
 
 export function LandingPage() {
   const { user, loading } = useAuth();
+  const orgName = useOrgName();
   const { theme, toggle: toggleTheme } = useTheme();
   const [tab, setTab] = useState('login');
   const [trackId, setTrackId] = useState('');
@@ -33,7 +36,7 @@ export function LandingPage() {
               <Layers className="h-4.5 w-4.5 text-primary" />
             </div>
             <div className="leading-tight">
-              <div className="text-sm font-semibold tracking-tight">IP Core Ticketing System</div>
+              <div className="text-sm font-semibold tracking-tight">{orgName}</div>
               <div className="text-[10px] uppercase tracking-[0.2em] text-muted-foreground">NOC · Tier-2 / Tier-3 Engineering</div>
             </div>
           </div>
@@ -50,7 +53,7 @@ export function LandingPage() {
         <div className="grid flex-1 items-center gap-10 py-10 lg:grid-cols-2 lg:gap-14">
           <div className="space-y-3">
             <h1 className="text-balance text-3xl font-semibold leading-tight tracking-tight sm:text-4xl">
-              Ticketing IP Core
+              {orgName}
             </h1>
             <p className="max-w-md text-sm leading-relaxed text-muted-foreground">
               Internal Tier-2/Tier-3 ticketing for incidents, ISRs, CRQs, and activities.
@@ -89,12 +92,12 @@ export function LandingPage() {
         </div>
 
         <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-4 text-[11px] text-muted-foreground">
-          <span>© {new Date().getFullYear()} IP Core NOC · Internal use only</span>
+          <span>© {new Date().getFullYear()} {orgName} · Internal use only</span>
           <div className="flex items-center gap-4">
             <Link to="/workspace" className="inline-flex items-center gap-1 hover:text-foreground">
               Workspace <ArrowRight className="h-3 w-3" />
             </Link>
-            <span className="font-mono">v1.0 · staging-ready</span>
+            <span className="font-mono">v1.0 · {envLabel ?? 'production'}</span>
           </div>
         </footer>
       </div>

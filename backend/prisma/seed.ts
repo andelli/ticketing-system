@@ -77,7 +77,7 @@ const specs: SeedTicket[] = [
 ];
 
 async function main() {
-  console.log('Seeding IP Core Ticketing System...');
+  console.log('Seeding TAC RapidNet...');
 
   const existingUsers = await prisma.user.count();
   if (existingUsers > 0 && process.env.FORCE_SEED !== 'true') {
@@ -127,7 +127,7 @@ async function main() {
   await prisma.setting.createMany({
     data: [
       { key: 'ticket_id_format', value: DEFAULT_TICKET_ID_FORMAT },
-      { key: 'org_name', value: 'IP Core Ticketing System' },
+      { key: 'org_name', value: 'TAC RapidNet' },
       { key: 'webhook_url', value: '' },
       { key: 'sla_targets', value: JSON.stringify(SLA) },
     ],

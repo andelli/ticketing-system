@@ -6,6 +6,7 @@ import { getSlaTargets, activeWorkSecondsOf, pendingSecondsOf, slaSnapshot } fro
 import { writeAudit } from '../lib/audit.js';
 import { broadcast } from '../lib/events.js';
 import { sendWebhook } from '../lib/webhook.js';
+import { isTicketVisible } from '../lib/visibility.js';
 
 export interface Actor {
   id: string;
@@ -110,7 +111,11 @@ export async function createTicket(input: CreateTicketInput, actor: Actor | null
     },
   });
 
-  broadcast('ticket.created', { id: ticket.id, ticketId: ticket.ticketId, category: ticket.category });
+  broadcast(
+    'ticket.created',
+    { id: ticket.id, ticketId: ticket.ticketId, category: ticket.category, approvalStatus: ticket.approvalStatus },
+    { managerOnly: ticket.approvalStatus === 'PENDING_APPROVAL' },
+  );
 
   if (ticket.priority === 'P1' || ticket.priority === 'P2') {
     void sendWebhook('ticket.created.p1p2', {
@@ -153,6 +158,7 @@ function accruePending(ticket: Ticket, now: Date): number {
 
 export async function startTicket(ticketId: string, actor: Actor): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
+  if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
   if (ticket.status !== 'OPEN' && ticket.status !== 'REOPENED') {
     throw badRequest(`Ticket with status ${ticket.status} cannot be started`);
   }
@@ -202,6 +208,7 @@ export async function startTicket(ticketId: string, actor: Actor): Promise<Ticke
 export async function pauseTicket(ticketId: string, actor: Actor, reason: string): Promise<Ticket> {
   if (!reason?.trim()) throw badRequest('Pending reason is required');
   const ticket = await loadTicket(ticketId);
+  if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
   if (ticket.status !== 'IN_PROGRESS') throw badRequest('Only IN_PROGRESS tickets can be paused');
 
   const now = new Date();
@@ -238,6 +245,7 @@ export async function pauseTicket(ticketId: string, actor: Actor, reason: string
 
 export async function resumeTicket(ticketId: string, actor: Actor): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
+  if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
   if (ticket.status !== 'PENDING') throw badRequest('Only PENDING tickets can be resumed');
   const now = new Date();
   const pending = accruePending(ticket, now);
@@ -290,6 +298,7 @@ export interface ResolveInput {
 
 export async function resolveTicket(ticketId: string, actor: Actor, input: ResolveInput): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
+  if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
   if (ticket.status !== 'IN_PROGRESS' && ticket.status !== 'PENDING') {
     throw badRequest('Only IN_PROGRESS or PENDING tickets can be resolved');
   }
@@ -360,6 +369,7 @@ export async function resolveTicket(ticketId: string, actor: Actor, input: Resol
 
 export async function closeTicket(ticketId: string, actor: Actor): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
+  if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
   if (ticket.status !== 'RESOLVED') throw badRequest('Only RESOLVED tickets can be closed');
   const now = new Date();
   const updated = await prisma.ticket.update({
@@ -388,6 +398,7 @@ export async function closeTicket(ticketId: string, actor: Actor): Promise<Ticke
 
 export async function reopenTicket(ticketId: string, actor: Actor, reason?: string): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
+  if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
   if (ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED') {
     throw badRequest('Only RESOLVED or CLOSED tickets can be reopened');
   }
@@ -458,7 +469,11 @@ export async function decideApproval(
     newValue: decision,
     metadata: note ? { note } : undefined,
   });
-  broadcast('ticket.updated', { id: ticket.id, ticketId: ticket.ticketId, approvalStatus: decision });
+  broadcast(
+    'ticket.updated',
+    { id: ticket.id, ticketId: ticket.ticketId, approvalStatus: decision },
+    { managerOnly: decision === 'REJECTED' },
+  );
   return updated;
 }
 
@@ -496,7 +511,20 @@ export async function overrideWeight(
 
 export async function setTicketWorkers(ticketId: string, actor: Actor, userIds: string[]) {
   const ticket = await loadTicket(ticketId);
+  if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
   const unique = [...new Set(userIds.filter(Boolean))];
+
+  // Engineers may only add/remove themselves as a worker; only MANAGERs can
+  // reassign other people.
+  if (actor.role !== 'MANAGER') {
+    const currentIds = (
+      await prisma.ticketWorker.findMany({ where: { ticketId: ticket.id }, select: { userId: true } })
+    ).map((w) => w.userId);
+    const others = currentIds.filter((id) => id !== actor.id);
+    const keepsOthers = others.every((id) => unique.includes(id));
+    const addsOnlySelf = unique.every((id) => id === actor.id || others.includes(id));
+    if (!keepsOthers || !addsOnlySelf) throw forbidden('Only a MANAGER can reassign other workers');
+  }
 
   if (unique.length > 0) {
     const users = await prisma.user.findMany({

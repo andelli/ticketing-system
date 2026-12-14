@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
+  Building2,
   Check,
   Hash,
   Loader2,
@@ -23,6 +24,7 @@ import { api } from '@/lib/api';
 import { UsersPanel } from '@/components/settings/UsersPanel';
 import { CategoriesPanel } from '@/components/settings/CategoriesPanel';
 import { useCategories } from '@/hooks/useCategories';
+import { DEFAULT_ORG_NAME } from '@/hooks/useOrgName';
 import type { Category, Priority, SettingsResponse, SlaTarget } from '@/lib/types';
 
 const TOKENS = ['{CAT}', '{YYYY}', '{YY}', '{MM}', '{DD}', '{SEQ:4}'];
@@ -64,6 +66,8 @@ export function SettingsPage() {
   const [savingSla, setSavingSla] = useState(false);
   const [webhook, setWebhook] = useState('');
   const [savingWebhook, setSavingWebhook] = useState(false);
+  const [orgName, setOrgName] = useState(DEFAULT_ORG_NAME);
+  const [savingOrg, setSavingOrg] = useState(false);
 
   useEffect(() => {
     if (categoryCodes.length > 0 && !categoryCodes.includes(previewCat)) {
@@ -82,6 +86,7 @@ export function SettingsPage() {
       setFormat(data.settings.ticket_id_format || data.defaultTicketIdFormat);
       setSla(data.slaTargets);
       setWebhook(data.settings.webhook_url || '');
+      setOrgName(data.settings.org_name || DEFAULT_ORG_NAME);
     }
   }, [data]);
 
@@ -135,6 +140,25 @@ export function SettingsPage() {
     }
   };
 
+  const saveOrg = async () => {
+    const value = orgName.trim();
+    if (!value) {
+      toast.error('Organization name is required');
+      return;
+    }
+    setSavingOrg(true);
+    try {
+      await api.put('/api/settings', { settings: { org_name: value } });
+      toast.success('Organization name saved');
+      queryClient.invalidateQueries({ queryKey: ['settings'] });
+      queryClient.invalidateQueries({ queryKey: ['org-name'] });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Failed to save organization name');
+    } finally {
+      setSavingOrg(false);
+    }
+  };
+
   if (isLoading) {
     return (
       <div className="flex h-full items-center justify-center text-xs text-muted-foreground">
@@ -150,17 +174,43 @@ export function SettingsPage() {
           <h1 className="flex items-center gap-2 text-base font-semibold">
             <Settings2 className="h-4 w-4 text-primary" /> System Settings
           </h1>
-          <p className="text-[11px] text-muted-foreground">Configure ticket ID format, SLA targets, categories, users, and webhook alerts.</p>
+          <p className="text-[11px] text-muted-foreground">Configure the organization name, ticket ID format, SLA targets, categories, users, and webhook alerts.</p>
         </div>
 
         <Tabs defaultValue="format">
           <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+            <TabsTrigger value="organization"><Building2 className="mr-1 h-3 w-3" /> Organization</TabsTrigger>
             <TabsTrigger value="format"><Hash className="mr-1 h-3 w-3" /> Ticket ID</TabsTrigger>
             <TabsTrigger value="sla"><Timer className="mr-1 h-3 w-3" /> SLA Targets</TabsTrigger>
             <TabsTrigger value="categories"><Tag className="mr-1 h-3 w-3" /> Categories</TabsTrigger>
             <TabsTrigger value="users"><Users className="mr-1 h-3 w-3" /> Users &amp; Roles</TabsTrigger>
             <TabsTrigger value="webhook"><Webhook className="mr-1 h-3 w-3" /> Webhook</TabsTrigger>
           </TabsList>
+
+          <TabsContent value="organization">
+            <Card>
+              <CardHeader>
+                <CardTitle>Organization Name</CardTitle>
+                <CardDescription>Shown in the sidebar, portal header, and browser tab. Keep it short so it fits the sidebar.</CardDescription>
+              </CardHeader>
+              <CardContent className="space-y-3">
+                <div className="grid gap-1.5">
+                  <Label>Application / Organization Name</Label>
+                  <Input
+                    value={orgName}
+                    onChange={(e) => setOrgName(e.target.value)}
+                    placeholder="TAC RapidNet"
+                  />
+                  <p className="text-[11px] text-muted-foreground">Tip: use a short name (e.g. "TAC RapidNet") for the sidebar.</p>
+                </div>
+                <div className="flex justify-end">
+                  <Button size="sm" onClick={() => void saveOrg()} disabled={savingOrg}>
+                    {savingOrg ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />} Save Name
+                  </Button>
+                </div>
+              </CardContent>
+            </Card>
+          </TabsContent>
 
           <TabsContent value="format">
             <Card>

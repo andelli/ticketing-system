@@ -1,5 +1,7 @@
 import { prisma } from '../prisma.js';
 import { activeWorkSecondsOf } from '../lib/sla.js';
+import { HIDDEN_APPROVAL_STATUSES } from '../lib/visibility.js';
+import type { Prisma } from '@prisma/client';
 
 const ACTIVE_STATUSES = ['OPEN', 'IN_PROGRESS', 'PENDING'] as const;
 const PRIORITY_ORDER: Record<string, number> = { P1: 0, P2: 1, P3: 2, P4: 3 };
@@ -9,26 +11,30 @@ export async function getOverview(userId: string, role: string) {
   const now = new Date();
   const last30 = new Date(now.getTime() - 30 * 24 * 60 * 60 * 1000);
 
+  const visibility: Prisma.TicketWhereInput =
+    role === 'MANAGER' ? {} : { approvalStatus: { notIn: [...HIDDEN_APPROVAL_STATUSES] as never[] } };
+
   const [myActive, myClosed, teamActive, unassigned, pendingApprovalCount, inProgressCount] =
     await Promise.all([
       prisma.ticket.findMany({
-        where: { workers: { some: { userId } }, status: { in: [...ACTIVE_STATUSES] } },
+        where: { ...visibility, workers: { some: { userId } }, status: { in: [...ACTIVE_STATUSES] } },
         orderBy: { createdAt: 'desc' },
       }),
       prisma.ticket.findMany({
         where: { workers: { some: { userId } }, status: 'CLOSED', closedAt: { gte: last30 } },
         include: { workers: { select: { userId: true, user: { select: { role: true } } } } },
       }),
-      prisma.ticket.count({ where: { status: { in: [...ACTIVE_STATUSES] } } }),
+      prisma.ticket.count({ where: { ...visibility, status: { in: [...ACTIVE_STATUSES] } } }),
       prisma.ticket.count({
         where: {
+          ...visibility,
           workers: { none: {} },
           status: { in: ['OPEN', 'REOPENED'] },
           approvalStatus: { not: 'PENDING_APPROVAL' },
         },
       }),
       prisma.ticket.count({ where: { approvalStatus: 'PENDING_APPROVAL' } }),
-      prisma.ticket.count({ where: { status: 'IN_PROGRESS' } }),
+      prisma.ticket.count({ where: { ...visibility, status: 'IN_PROGRESS' } }),
     ]);
 
   let approaching = 0;

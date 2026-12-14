@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { Inbox, Loader2, Plus, Search, SlidersHorizontal, Filter, PanelRightOpen } from 'lucide-react';
 import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from '@/components/ui/resizable';
 import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs';
@@ -72,6 +73,7 @@ interface QueuePaneProps {
   search: string;
   setSearch: (v: string) => void;
   categories: TicketCategory[];
+  scopes: typeof SCOPES;
   total: number;
   items: Ticket[];
   isLoading: boolean;
@@ -90,6 +92,7 @@ function QueuePane({
   search,
   setSearch,
   categories,
+  scopes,
   total,
   items,
   isLoading,
@@ -134,7 +137,7 @@ function QueuePane({
         </Tabs>
 
         <div className="flex flex-wrap gap-1.5">
-          {SCOPES.map((s) => (
+          {scopes.map((s) => (
             <button
               key={s.value}
               onClick={() => setScope(s.value)}
@@ -196,6 +199,7 @@ export function WorkspacePage() {
   const isMobile = useIsMobile();
   const { data: categoryData } = useCategories();
   const categories = (categoryData?.categories ?? []).filter((c) => c.active);
+  const scopes = user?.role === 'MANAGER' ? SCOPES : SCOPES.filter((s) => s.value !== 'pending_approval');
   const [params, setParams] = useSearchParams();
   const selectedId = params.get('ticket');
   const [category, setCategory] = useState('ALL');
@@ -268,6 +272,7 @@ export function WorkspacePage() {
       search={search}
       setSearch={setSearch}
       categories={categories}
+      scopes={scopes}
       total={data?.total ?? 0}
       items={items}
       isLoading={isLoading}
@@ -285,6 +290,11 @@ export function WorkspacePage() {
       onOpenChange={setNewOpen}
       onCreated={(t) => {
         queryClient.invalidateQueries({ queryKey: ['tickets'] });
+        const awaitingApproval = t.approvalStatus === 'PENDING_APPROVAL';
+        if (user?.role !== 'MANAGER' && awaitingApproval) {
+          toast.info('Ticket submitted — awaiting manager approval.');
+          return;
+        }
         select(t.id);
       }}
     />

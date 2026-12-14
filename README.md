@@ -55,24 +55,73 @@ anti-ticket-farming staff KPIs.
 │       └── pages/           Landing, Overview, Workspace, Tickets, Dashboard, Settings
 ├── Dockerfile.backend
 ├── Dockerfile.frontend
+├── Dockerfile.backend.dev
+├── Dockerfile.frontend.dev
 ├── nginx.conf
+├── docker-compose.dev.yml
 ├── docker-compose.staging.yml
 ├── docker-compose.prod.yml
 ├── deploy.sh
 ├── CONTEXT.md
-└── .env.example
+├── .env.dev.example
+├── .env.staging.example
+└── .env.prod.example
 ```
 
 ---
 
+## Environments (dev / staging / prod in one repo)
+
+Each environment is fully isolated: its own env file, compose project, volumes, ports and secrets.
+
+| | dev | staging | prod |
+|---|---|---|---|
+| Compose | `docker-compose.dev.yml` | `docker-compose.staging.yml` | `docker-compose.prod.yml` |
+| Env file | `.env.dev` | `.env.staging` | `.env.prod` |
+| Template | `.env.dev.example` | `.env.staging.example` | `.env.prod.example` |
+| Compose project | `ipcore-ticketing-dev` | `ipcore-ticketing-staging` | `ipcore-ticketing-prod` |
+| Volumes | `ipcore_pgdata_dev`, `ipcore_uploads_dev` | `ipcore_pgdata_staging`, … | `ipcore_pgdata_prod`, … |
+| Frontend port | `5173` (Vite) | `8080` (Nginx) | `80` (Nginx) |
+| Backend | `tsx watch` (hot reload) | `node dist/server.js` | `node dist/server.js` |
+| Seeder | on (idempotent) | on (idempotent) | **off** |
+| Demo login | on | on | **off** |
+| Restart policy | `unless-stopped` | `unless-stopped` | `always` |
+
+The three env files are gitignored (`.env.*`) while the `*.example` templates are tracked, so secrets never leave the machine.
+
+---
+
 ## Local development
+
+### Option A — Docker (recommended)
+
+```bash
+cp .env.dev.example .env.dev
+docker compose --env-file .env.dev -f docker-compose.dev.yml up --build
+# Frontend: http://localhost:5173   Backend: http://localhost:4000
+```
+
+The dev stack ships Postgres, runs migrations + seeder on boot, and hot-reloads both
+backend (`tsx watch`, `./backend/src` mounted) and frontend (Vite HMR, `./frontend/src` mounted).
+Both services use `restart: unless-stopped`, so they no longer die with the terminal.
+
+### Option B — native Node
 
 Prerequisites: Node 20+, PostgreSQL 14+.
 
 ```bash
 # 1) Backend
 cd backend
-cp ../.env.example .env          # then set DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/ipcore?schema=public
+cat > .env <<'EOF'
+APP_ENV=development
+APP_PORT=4000
+DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/ipcore?schema=public
+JWT_SECRET=dev-only-insecure-secret
+ENABLE_SEEDER=true
+ENABLE_DEMO_LOGIN=true
+UPLOAD_DIR=./uploads
+CORS_ORIGIN=*
+EOF
 npm install
 npx prisma generate
 npx prisma db push               # or: npx prisma migrate deploy
@@ -86,7 +135,8 @@ npm run dev                      # http://localhost:5173 (proxies /api & /upload
 ```
 
 **Demo credentials** (seed): `manager@ipcore.local` / `Demo123!`, `budi@ipcore.local` / `Demo123!`
-(plus rizky/dewi/agus). Demo quick-switcher is enabled only when `APP_ENV=staging|development`.
+(plus rizky/dewi/agus). The demo quick-switcher is controlled by `ENABLE_DEMO_LOGIN`
+(defaults to on for `development`/`staging`, off for `production`).
 
 Production build check:
 
@@ -106,47 +156,52 @@ cd frontend && npm run build
 
 `deploy.sh`:
 1. validates Docker + Compose,
-2. auto-generates `.env` with secure random `JWT_SECRET` & `POSTGRES_PASSWORD` on first run,
+2. auto-generates the target env file (`.env.staging` or `.env.prod`) with secure random `JWT_SECRET` & `POSTGRES_PASSWORD` on first run,
 3. builds images and starts the isolated stack,
 4. waits on `/api/health` and prints status.
 
+Because staging and prod use separate env files, they can run side by side on one host
+(ports `8080` vs `80`, separate compose projects, separate volumes, separate secrets).
+
 Staging uses isolated volumes `ipcore_*_staging`, `ENABLE_SEEDER=true` (idempotent — seeds only when empty),
-demo login enabled. Production uses isolated `ipcore_*_prod` volumes, `ENABLE_SEEDER=false`, `restart: always`,
-and `APP_ENV=production` (demo login disabled).
+demo login enabled. Production uses isolated `ipcore_*_prod` volumes, `ENABLE_SEEDER=false`, `ENABLE_DEMO_LOGIN=false`,
+`restart: always`, and `APP_ENV=production`.
 
 Nginx reverse-proxies `/api`, `/api/events` (SSE, buffering off), `/uploads`, with `client_max_body_size 50M`.
 
-### Production dengan database kosong (tanpa data demo)
+### Production with an empty database (no demo data)
 
-Production memakai `ENABLE_SEEDER=false` dan volume `ipcore_pgdata_prod` yang terpisah, jadi DB dimulai kosong. Migration dijalankan otomatis oleh entrypoint backend.
+Production runs with `ENABLE_SEEDER=false` and its own `ipcore_pgdata_prod` volume, so the DB starts empty.
+Migrations are applied automatically by the backend entrypoint.
 
-Manager pertama dibuat otomatis saat deploy pertama:
+The first MANAGER is created on the first deploy:
 
-- `deploy.sh prod` membuat `.env` dengan `BOOTSTRAP_MANAGER_EMAIL=admin@ipcore.local` dan password acak.
-- Password awal dicetak sekali di akhir proses deploy.
-- Bootstrap hanya membuat user jika **belum ada MANAGER aktif**; aman dijalankan berulang.
+- `deploy.sh prod` generates `.env.prod` with `BOOTSTRAP_MANAGER_EMAIL=admin@ipcore.local` and a random password.
+- The initial password is printed once at the end of the deploy output.
+- Bootstrap only creates a user when there is **no active MANAGER** yet, so it is safe to run repeatedly.
 
-Jika ingin email/password sendiri:
+To choose your own credentials:
 
 ```bash
-# jalankan sekali, batalkan saat konfirmasi production agar .env terbentuk
+# run once and cancel at the production confirmation so .env.prod is created
 ./deploy.sh prod
-# edit .env
-BOOTSTRAP_MANAGER_NAME=Nama Manager
-BOOTSTRAP_MANAGER_EMAIL=manager@perusahaan.com
-BOOTSTRAP_MANAGER_PASSWORD=password-kuat-minimal-8-karakter
-# lalu deploy
+# edit .env.prod
+BOOTSTRAP_MANAGER_NAME=Manager Name
+BOOTSTRAP_MANAGER_EMAIL=manager@company.com
+BOOTSTRAP_MANAGER_PASSWORD=strong-password-min-8-chars
+# then deploy
 ./deploy.sh prod
 ```
 
-Jika `.env` sudah ada dari deploy sebelumnya, tambahkan tiga variabel `BOOTSTRAP_MANAGER_*` lalu jalankan ulang deploy. Setelah login, ganti password dan kosongkan `BOOTSTRAP_MANAGER_PASSWORD` di `.env`.
+If `.env.prod` already exists from a previous deploy, add the three `BOOTSTRAP_MANAGER_*` variables and deploy again.
+After signing in, change the password and clear `BOOTSTRAP_MANAGER_PASSWORD` in `.env.prod`.
 
-Untuk reset total data production (hati-hati, menghapus semua tiket/user/attachment):
+To fully reset production data (destructive: removes all tickets, users and attachments):
 
 ```bash
-docker compose --env-file .env -f docker-compose.prod.yml down
+docker compose --env-file .env.prod -f docker-compose.prod.yml down
 docker volume rm ipcore_pgdata_prod ipcore_uploads_prod
-# pastikan BOOTSTRAP_MANAGER_EMAIL/PASSWORD terisi di .env sebelum deploy ulang
+# make sure BOOTSTRAP_MANAGER_EMAIL/PASSWORD are set in .env.prod before redeploying
 ./deploy.sh prod
 ```
 

@@ -6,6 +6,7 @@ import { badRequest, notFound } from '../lib/errors.js';
 import { broadcast } from '../lib/events.js';
 import { writeAudit } from '../lib/audit.js';
 import { buildTicketWhere, type TicketQuery } from '../services/ticketQuery.js';
+import { isTicketVisible } from '../lib/visibility.js';
 import {
   createTicket,
   startTicket,
@@ -50,11 +51,15 @@ const createSchema = z.object({
 export async function ticketRoutes(app: FastifyInstance) {
   app.get('/', { preHandler: [app.authenticate] }, async (request) => {
     const q = request.query as Record<string, string>;
-    const where = buildTicketWhere(q as TicketQuery, request.user.sub);
+    const where = buildTicketWhere(q as TicketQuery, request.user.sub, request.user.role);
     const page = Math.max(1, parseInt(q.page || '1', 10) || 1);
     const pageSize = Math.min(100, Math.max(1, parseInt(q.page_size || '25', 10) || 25));
 
-    const sortBy = q.sort_by || 'createdAt';
+    const SORTABLE = new Set([
+      'createdAt', 'updatedAt', 'lastActivityAt', 'priority', 'status', 'ticketId',
+      'resolvedAt', 'closedAt', 'mttaStartedAt', 'slaTargetSeconds',
+    ]);
+    const sortBy = SORTABLE.has(q.sort_by) ? q.sort_by : 'createdAt';
     const sortDir: 'asc' | 'desc' = q.sort_dir === 'asc' ? 'asc' : 'desc';
     const orderBy = [{ [sortBy]: sortDir }] as Prisma.TicketOrderByWithRelationInput[];
 
@@ -81,7 +86,7 @@ export async function ticketRoutes(app: FastifyInstance) {
   app.get('/export', { preHandler: [app.authenticate, app.requireManager] }, async (request, reply) => {
     const q = request.query as Record<string, string>;
     const format = q.format === 'csv' ? 'csv' : 'xlsx';
-    const where = buildTicketWhere(q as TicketQuery, request.user.sub);
+    const where = buildTicketWhere(q as TicketQuery, request.user.sub, request.user.role);
     const { buffer, contentType } = await exportTickets(where, format);
     const filename = `tickets_${new Date().toISOString().slice(0, 10)}.${format}`;
     reply.header('Content-Type', contentType);
@@ -178,11 +183,15 @@ export async function ticketRoutes(app: FastifyInstance) {
       },
     });
     if (!ticket) throw notFound('Ticket not found');
+    if (!isTicketVisible(ticket.approvalStatus, request.user.role)) throw notFound('Ticket not found');
     return { ticket: serializeTicket(ticket) };
   });
 
   app.get('/:id/audit', { preHandler: [app.authenticate] }, async (request) => {
     const { id } = request.params as { id: string };
+    const ticket = await prisma.ticket.findUnique({ where: { id }, select: { approvalStatus: true } });
+    if (!ticket) throw notFound('Ticket not found');
+    if (!isTicketVisible(ticket.approvalStatus, request.user.role)) throw notFound('Ticket not found');
     const logs = await prisma.auditLog.findMany({
       where: { ticketId: id },
       orderBy: { createdAt: 'asc' },
@@ -208,6 +217,7 @@ export async function ticketRoutes(app: FastifyInstance) {
 
     const ticket = await prisma.ticket.findUnique({ where: { id } });
     if (!ticket) throw notFound('Ticket not found');
+    if (!isTicketVisible(ticket.approvalStatus, request.user.role)) throw notFound('Ticket not found');
 
     const worklog = await prisma.worklog.create({
       data: {

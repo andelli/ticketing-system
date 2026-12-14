@@ -1,0 +1,22 @@
+# syntax=docker/dockerfile:1
+# Development image: hot reload backend + Vite dev server, no build step.
+FROM node:20-alpine
+
+RUN apk add --no-cache openssl curl
+
+WORKDIR /app
+
+COPY backend/package.json backend/package-lock.json* ./
+RUN npm ci --no-audit --no-fund
+
+COPY backend/prisma ./prisma
+RUN npx prisma generate
+
+COPY backend/tsconfig.json ./
+COPY backend/src ./src
+COPY backend/docker-entrypoint.dev.sh ./docker-entrypoint.dev.sh
+RUN chmod +x ./docker-entrypoint.dev.sh && mkdir -p /data/uploads
+
+EXPOSE 4000
+
+ENTRYPOINT ["./docker-entrypoint.dev.sh"]

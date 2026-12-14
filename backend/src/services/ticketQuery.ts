@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { visibilityFilter } from '../lib/visibility.js';
 
 export interface TicketQuery {
   status?: string;
@@ -20,9 +21,12 @@ const csv = (v?: string) =>
         .filter(Boolean)
     : [];
 
-export function buildTicketWhere(q: TicketQuery, userId: string): Prisma.TicketWhereInput {
+export function buildTicketWhere(q: TicketQuery, userId: string, role: string): Prisma.TicketWhereInput {
   const where: Prisma.TicketWhereInput = {};
   const and: Prisma.TicketWhereInput[] = [];
+
+  const visibility = visibilityFilter(role);
+  if (visibility.approvalStatus) and.push(visibility);
 
   const statuses = csv(q.status);
   if (statuses.length) where.status = { in: statuses as never[] };

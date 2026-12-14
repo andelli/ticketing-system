@@ -11,7 +11,7 @@ const roleEnum = z.enum(['ENGINEER', 'MANAGER']);
 const createSchema = z.object({
   name: z.string().min(2),
   email: z.string().email(),
-  password: z.string().min(6),
+  password: z.string().min(8),
   role: roleEnum,
   division: z.string().optional().nullable(),
   active: z.boolean().optional(),
@@ -20,7 +20,7 @@ const createSchema = z.object({
 const updateSchema = z.object({
   name: z.string().min(2).optional(),
   email: z.string().email().optional(),
-  password: z.string().min(6).optional().or(z.literal('')),
+  password: z.string().min(8).optional().or(z.literal('')),
   role: roleEnum.optional(),
   division: z.string().optional().nullable(),
   active: z.boolean().optional(),

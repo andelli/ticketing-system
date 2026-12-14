@@ -30,7 +30,9 @@ import { EmergencyDialog } from '@/components/EmergencyDialog';
 import { useAuth } from '@/lib/auth';
 import { useRealtime } from '@/hooks/useRealtime';
 import { useTheme } from '@/lib/theme';
+import { useOrgName } from '@/hooks/useOrgName';
 import { cn } from '@/lib/utils';
+import { envLabel } from '@/lib/env';
 
 const navMain = [
   { to: '/overview', label: 'Dashboard', icon: LayoutDashboard },
@@ -84,13 +86,21 @@ function NavSection({ items, onNavigate }: { items: typeof navMain; onNavigate?:
 }
 
 function Brand() {
+  const orgName = useOrgName();
   return (
     <div className="flex items-center gap-2.5">
       <div className="flex h-9 w-9 items-center justify-center rounded-md bg-primary/10 ring-1 ring-primary/20">
         <LayoutGrid className="h-4 w-4 text-primary" />
       </div>
-      <div className="leading-tight">
-        <div className="font-display text-sm font-semibold tracking-tight text-foreground">IP CORE</div>
+      <div className="min-w-0 leading-tight">
+        <div className="flex items-center gap-1.5">
+          <span className="truncate font-display text-sm font-semibold tracking-tight text-foreground">{orgName}</span>
+          {envLabel && (
+            <span className="rounded bg-amber-500/15 px-1 py-px font-mono text-[9px] uppercase tracking-wider text-amber-700 dark:text-amber-400">
+              {envLabel}
+            </span>
+          )}
+        </div>
         <div className="text-[10px] uppercase tracking-widest text-muted-foreground">Ticketing · NOC</div>
       </div>
     </div>
@@ -99,6 +109,7 @@ function Brand() {
 
 export function AppShell() {
   const { user, logout } = useAuth();
+  const orgName = useOrgName();
   const navigate = useNavigate();
   const { theme, toggle: toggleTheme } = useTheme();
   const [paletteOpen, setPaletteOpen] = useState(false);
@@ -140,7 +151,9 @@ export function AppShell() {
             </div>
           )}
         </nav>
-        <div className="border-t border-border px-3 py-2.5 text-[10px] text-muted-foreground">IP Core NOC · v1.0</div>
+        <div className="border-t border-border px-3 py-2.5 text-[10px] text-muted-foreground">
+          {orgName} · v1.0{envLabel ? ` · ${envLabel}` : ''}
+        </div>
       </aside>
 
       {/* Mobile drawer */}

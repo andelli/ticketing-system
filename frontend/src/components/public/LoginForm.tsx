@@ -9,6 +9,7 @@ import { Label } from '@/components/ui/label';
 import { Badge } from '@/components/ui/badge';
 import { useAuth } from '@/lib/auth';
 import { api } from '@/lib/api';
+import { envLabel } from '@/lib/env';
 import type { DemoUser } from '@/lib/types';
 
 interface DemoResponse {

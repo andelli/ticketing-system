@@ -1,8 +1,10 @@
 import Fastify, { type FastifyInstance } from 'fastify';
 import cors from '@fastify/cors';
+import helmet from '@fastify/helmet';
 import jwt from '@fastify/jwt';
 import multipart from '@fastify/multipart';
 import fastifyStatic from '@fastify/static';
+import rateLimit from '@fastify/rate-limit';
 import fs from 'node:fs';
 import path from 'node:path';
 import { env } from './env.js';
@@ -28,14 +30,28 @@ export async function buildApp(): Promise<FastifyInstance> {
         ? true
         : { transport: { target: 'pino-pretty', options: { translateTime: 'HH:MM:ss', ignore: 'pid,hostname' } } },
     bodyLimit: 5 * 1024 * 1024,
+    trustProxy: true,
   });
 
   const uploadDir = path.resolve(env.UPLOAD_DIR);
   fs.mkdirSync(uploadDir, { recursive: true });
 
+  const corsOrigins = env.CORS_ORIGIN.split(',').map((o) => o.trim()).filter(Boolean);
+  const wildcardCors = env.CORS_ORIGIN.trim() === '*';
   await app.register(cors, {
-    origin: env.CORS_ORIGIN === '*' ? true : env.CORS_ORIGIN.split(','),
-    credentials: true,
+    origin: wildcardCors ? '*' : corsOrigins,
+    credentials: !wildcardCors,
+  });
+
+  await app.register(helmet, {
+    crossOriginResourcePolicy: { policy: 'same-site' },
+  });
+
+  await app.register(rateLimit, {
+    global: false,
+    max: 300,
+    timeWindow: '1 minute',
+    errorResponseBuilder: () => ({ error: 'Too many requests, please slow down' }),
   });
 
   await app.register(jwt, { secret: env.JWT_SECRET });
@@ -48,6 +64,13 @@ export async function buildApp(): Promise<FastifyInstance> {
     root: uploadDir,
     prefix: '/uploads/',
     decorateReply: false,
+    setHeaders(res, filePath) {
+      res.header('X-Content-Type-Options', 'nosniff');
+      const ext = path.extname(filePath).toLowerCase();
+      if (!['.png', '.jpg', '.jpeg', '.webp'].includes(ext)) {
+        res.header('Content-Disposition', 'attachment');
+      }
+    },
   });
 
   app.decorate('maxUploadBytes', env.MAX_UPLOAD_BYTES);

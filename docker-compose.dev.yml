@@ -1,0 +1,85 @@
+name: ipcore-ticketing-dev
+
+services:
+  db:
+    image: postgres:16-alpine
+    container_name: ipcore_db_dev
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-ipcore}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-ipcore}
+      POSTGRES_DB: ${POSTGRES_DB:-ipcore}
+    ports:
+      - '${APP_DB_PORT:-5433}:5432'
+    volumes:
+      - pgdata_dev:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U ${POSTGRES_USER:-ipcore} -d ${POSTGRES_DB:-ipcore}']
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    restart: unless-stopped
+    networks:
+      - ipcore_dev
+
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile.backend.dev
+    container_name: ipcore_backend_dev
+    environment:
+      APP_ENV: ${APP_ENV:-development}
+      APP_PORT: 4000
+      DATABASE_URL: postgresql://${POSTGRES_USER:-ipcore}:${POSTGRES_PASSWORD:-ipcore}@db:5432/${POSTGRES_DB:-ipcore}?schema=public
+      JWT_SECRET: ${JWT_SECRET:-dev-only-insecure-secret}
+      JWT_EXPIRES: ${JWT_EXPIRES:-12h}
+      UPLOAD_DIR: /data/uploads
+      ENABLE_SEEDER: ${ENABLE_SEEDER:-true}
+      ENABLE_DEMO_LOGIN: ${ENABLE_DEMO_LOGIN:-true}
+      CORS_ORIGIN: ${CORS_ORIGIN:-*}
+      MAX_UPLOAD_BYTES: ${MAX_UPLOAD_BYTES:-26214400}
+    volumes:
+      - ./backend/src:/app/src
+      - ./backend/prisma:/app/prisma
+      - uploads_dev:/data/uploads
+    ports:
+      - '${APP_PORT:-4000}:4000'
+    depends_on:
+      db:
+        condition: service_healthy
+    restart: unless-stopped
+    networks:
+      - ipcore_dev
+
+  frontend:
+    build:
+      context: .
+      dockerfile: Dockerfile.frontend.dev
+    container_name: ipcore_frontend_dev
+    environment:
+      VITE_API_URL: ${VITE_API_URL:-}
+      VITE_APP_ENV: ${VITE_APP_ENV:-development}
+      VITE_PROXY_TARGET: http://backend:4000
+      VITE_HMR_HOST: ${VITE_HMR_HOST:-}
+    volumes:
+      - ./frontend/src:/app/src
+      - ./frontend/index.html:/app/index.html
+      - ./frontend/tailwind.config.ts:/app/tailwind.config.ts
+      - ./frontend/vite.config.ts:/app/vite.config.ts
+    ports:
+      - '${APP_HTTP_PORT:-5173}:5173'
+    depends_on:
+      backend:
+        condition: service_started
+    restart: unless-stopped
+    networks:
+      - ipcore_dev
+
+volumes:
+  pgdata_dev:
+    name: ipcore_pgdata_dev
+  uploads_dev:
+    name: ipcore_uploads_dev
+
+networks:
+  ipcore_dev:
+    name: ipcore_dev_net

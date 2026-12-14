@@ -22,9 +22,10 @@ export function removeSseClient(id: number) {
   }
 }
 
-export function broadcast(type: string, payload: unknown = {}) {
+export function broadcast(type: string, payload: unknown = {}, opts?: { managerOnly?: boolean }) {
   const data = `event: ${type}\ndata: ${JSON.stringify({ type, at: new Date().toISOString(), payload })}\n\n`;
   for (const c of clients) {
+    if (opts?.managerOnly && c.role !== 'MANAGER') continue;
     try {
       c.res.write(data);
     } catch {

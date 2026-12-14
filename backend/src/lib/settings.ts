@@ -20,6 +20,6 @@ export async function getAllSettings(): Promise<Record<string, string>> {
 
 export const DEFAULT_SETTINGS: Record<string, string> = {
   ticket_id_format: 'NOC-{CAT}-{YYYY}{MM}-{SEQ:4}',
-  org_name: 'IP Core Ticketing System',
+  org_name: 'TAC RapidNet',
   webhook_url: '',
 };

@@ -40,12 +40,20 @@ export async function settingsRoutes(app: FastifyInstance) {
       .safeParse(request.body);
     if (!parsed.success) throw badRequest('Invalid settings payload');
 
+    const ALLOWED_SETTINGS = new Set(['org_name', 'ticket_id_format', 'webhook_url']);
+    const entries = Object.entries(parsed.data.settings);
+    if (entries.length > 10) throw badRequest('Too many settings in one request');
+    for (const [key, value] of entries) {
+      if (!ALLOWED_SETTINGS.has(key)) throw badRequest(`Unknown setting: ${key}`);
+      if (value.length > 2048) throw badRequest(`Setting ${key} is too long`);
+    }
+
     if (parsed.data.settings.ticket_id_format) {
       const errs = validateFormat(parsed.data.settings.ticket_id_format);
       if (errs.length) throw badRequest(errs.join('; '));
     }
 
-    for (const [key, value] of Object.entries(parsed.data.settings)) {
+    for (const [key, value] of entries) {
       await setSetting(key, value);
     }
     await writeAudit(prisma, {

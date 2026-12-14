@@ -2,7 +2,8 @@ import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { prisma } from '../prisma.js';
 import { badRequest, notFound } from '../lib/errors.js';
-import { createTicket, serializeTicket } from '../services/tickets.js';
+import { createTicket } from '../services/tickets.js';
+import { getAllSettings, DEFAULT_SETTINGS } from '../lib/settings.js';
 
 const isrSchema = z.object({
   requesterName: z.string().min(2),
@@ -17,7 +18,13 @@ const isrSchema = z.object({
 });
 
 export async function publicRoutes(app: FastifyInstance) {
-  app.post('/isr', async (request, reply) => {
+  app.get('/settings', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async () => {
+    const settings = await getAllSettings();
+    const orgName = settings.org_name?.trim() || DEFAULT_SETTINGS.org_name;
+    return { org_name: orgName };
+  });
+
+  app.post('/isr', { config: { rateLimit: { max: 8, timeWindow: '1 minute' } } }, async (request, reply) => {
     const parsed = isrSchema.safeParse(request.body);
     if (!parsed.success) {
       throw badRequest('Incomplete request data', parsed.error.flatten());
@@ -56,7 +63,7 @@ export async function publicRoutes(app: FastifyInstance) {
     };
   });
 
-  app.get('/track/:ticketId', async (request) => {
+  app.get('/track/:ticketId', { config: { rateLimit: { max: 30, timeWindow: '1 minute' } } }, async (request) => {
     const { ticketId } = request.params as { ticketId: string };
     const ticket = await prisma.ticket.findUnique({
       where: { ticketId },
@@ -70,10 +77,11 @@ export async function publicRoutes(app: FastifyInstance) {
           orderBy: { createdAt: 'asc' },
           include: { attachments: true },
         },
-        attachments: { where: { worklogId: null } },
       },
     });
-    if (!ticket) throw notFound('Ticket not found');
+    // Public tracking is only for externally submitted requests. Internal tickets
+    // must not be enumerable through predictable ticket IDs.
+    if (!ticket || !ticket.isExternalRequest) throw notFound('Ticket not found');
 
     return {
       ticketId: ticket.ticketId,
@@ -89,7 +97,6 @@ export async function publicRoutes(app: FastifyInstance) {
       resolvedAt: ticket.resolvedAt,
       closedAt: ticket.closedAt,
       slaTargetMinutes: Math.round(ticket.slaTargetSeconds / 60),
-      attachments: ticket.attachments.map((a) => ({ filename: a.filename, url: a.url, mimeType: a.mimeType })),
       updates: ticket.worklogs.map((w) => ({
         author: w.authorName,
         body: w.body,
@@ -97,12 +104,5 @@ export async function publicRoutes(app: FastifyInstance) {
         attachments: w.attachments.map((a) => ({ filename: a.filename, url: a.url, mimeType: a.mimeType })),
       })),
     };
-  });
-
-  app.get('/track-meta/:ticketId', async (request) => {
-    const { ticketId } = request.params as { ticketId: string };
-    const ticket = await prisma.ticket.findUnique({ where: { ticketId } });
-    if (!ticket) throw notFound('Ticket not found');
-    return serializeTicket(ticket);
   });
 }

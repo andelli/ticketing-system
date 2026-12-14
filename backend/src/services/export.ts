@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs';
 import type { Prisma, Ticket } from '@prisma/client';
 import { prisma } from '../prisma.js';
 import { decimalMinutes, formatDateTime } from '../lib/format.js';
+import { getSetting, DEFAULT_SETTINGS } from '../lib/settings.js';
 import type { KpiResult } from './kpi.js';
 
 type ExportFormat = 'xlsx' | 'csv';
@@ -70,8 +71,9 @@ export async function exportTickets(where: Prisma.TicketWhereInput, format: Expo
     return { buffer: Buffer.from(toCsv(TICKET_HEADERS, rows), 'utf-8'), contentType: 'text/csv; charset=utf-8' };
   }
 
+  const orgName = (await getSetting('org_name'))?.trim() || DEFAULT_SETTINGS.org_name;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'IP Core Ticketing System';
+  workbook.creator = orgName;
   const sheet = workbook.addWorksheet('Tickets');
   sheet.addRow(TICKET_HEADERS);
   const header = sheet.getRow(1);
@@ -114,8 +116,9 @@ export async function exportKpi(kpi: KpiResult, format: ExportFormat) {
   if (format === 'csv') {
     return { buffer: Buffer.from(toCsv(KPI_HEADERS, rows), 'utf-8'), contentType: 'text/csv; charset=utf-8' };
   }
+  const orgName = (await getSetting('org_name'))?.trim() || DEFAULT_SETTINGS.org_name;
   const workbook = new ExcelJS.Workbook();
-  workbook.creator = 'IP Core Ticketing System';
+  workbook.creator = orgName;
   const sheet = workbook.addWorksheet('Staff KPI');
   sheet.addRow([`Staff KPI Report — ${formatDateTime(kpi.range.from)} s/d ${formatDateTime(kpi.range.to)}`]);
   sheet.mergeCells(1, 1, 1, KPI_HEADERS.length);

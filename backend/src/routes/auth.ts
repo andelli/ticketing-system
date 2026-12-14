@@ -19,7 +19,7 @@ const publicUser = (u: { id: string; name: string; email: string; role: string; 
 });
 
 export async function authRoutes(app: FastifyInstance) {
-  app.post('/login', async (request) => {
+  app.post('/login', { config: { rateLimit: { max: 10, timeWindow: '1 minute' } } }, async (request) => {
     const parsed = loginSchema.safeParse(request.body);
     if (!parsed.success) throw badRequest('Invalid email / password');
     const { email, password } = parsed.data;
@@ -40,7 +40,7 @@ export async function authRoutes(app: FastifyInstance) {
     return { user: publicUser(user) };
   });
 
-  app.get('/demo-users', async () => {
+  app.get('/demo-users', { config: { rateLimit: { max: 20, timeWindow: '1 minute' } } }, async () => {
     if (!demoEnabled) return { enabled: false, users: [] };
     const users = await prisma.user.findMany({
       where: { active: true },
@@ -50,7 +50,7 @@ export async function authRoutes(app: FastifyInstance) {
     return { enabled: true, password: 'Demo123!', users: users.map(publicUser) };
   });
 
-  app.post('/demo-login', async (request) => {
+  app.post('/demo-login', { config: { rateLimit: { max: 5, timeWindow: '1 minute' } } }, async (request) => {
     if (!demoEnabled) throw unauthorized('Demo login is disabled');
     const body = z.object({ email: z.string().email() }).safeParse(request.body);
     if (!body.success) throw badRequest('Invalid email');

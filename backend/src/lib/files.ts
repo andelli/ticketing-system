@@ -23,6 +23,24 @@ function safeExt(filename: string, mimeType: string): string {
   return MIME_EXT[mimeType] || '.bin';
 }
 
+export function contentMatchesMime(buffer: Buffer, mimeType: string): boolean {
+  const m = (mimeType || '').toLowerCase();
+  switch (m) {
+    case 'image/png':
+      return buffer.length > 8 && buffer[0] === 0x89 && buffer[1] === 0x50 && buffer[2] === 0x4e && buffer[3] === 0x47;
+    case 'image/jpeg':
+      return buffer.length > 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff;
+    case 'image/webp':
+      return buffer.length > 12 && buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP';
+    case 'image/gif':
+      return buffer.length > 6 && buffer.toString('ascii', 0, 4) === 'GIF8';
+    case 'application/pdf':
+      return buffer.length > 5 && buffer.toString('ascii', 0, 5) === '%PDF-';
+    default:
+      return true;
+  }
+}
+
 export interface StoredFile {
   filename: string;
   storedName: string;
