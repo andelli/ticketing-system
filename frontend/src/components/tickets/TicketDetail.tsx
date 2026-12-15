@@ -350,7 +350,7 @@ export function TicketDetail({
               {busy === 'close' ? <Loader2 className="h-4 w-4 animate-spin" /> : <Check className="h-4 w-4" />} Close Ticket
             </Button>
           )}
-          {(ticket.status === 'RESOLVED' || ticket.status === 'CLOSED') && (
+          {(ticket.status === 'RESOLVED' || ticket.status === 'CLOSED') && ticket.approvalStatus !== 'REJECTED' && (
             <Button size="sm" variant="outline" disabled={busy === 'reopen'} onClick={() => void act('reopen', '/reopen', { reason: 'Reopened by staff' }, 'Ticket reopened').catch(() => undefined)}>
               <RotateCcw className="h-4 w-4" /> Reopen
             </Button>

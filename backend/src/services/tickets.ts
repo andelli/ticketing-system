@@ -399,6 +399,7 @@ export async function closeTicket(ticketId: string, actor: Actor): Promise<Ticke
 export async function reopenTicket(ticketId: string, actor: Actor, reason?: string): Promise<Ticket> {
   const ticket = await loadTicket(ticketId);
   if (!isTicketVisible(ticket.approvalStatus, actor.role)) throw notFound('Ticket not found');
+  if (ticket.approvalStatus === 'REJECTED') throw badRequest('Rejected tickets cannot be reopened');
   if (ticket.status !== 'RESOLVED' && ticket.status !== 'CLOSED') {
     throw badRequest('Only RESOLVED or CLOSED tickets can be reopened');
   }
@@ -451,12 +452,15 @@ export async function decideApproval(
   if (ticket.approvalStatus !== 'PENDING_APPROVAL') {
     throw badRequest('Ticket is not awaiting approval');
   }
+  const now = new Date();
+  const rejected = decision === 'REJECTED';
   const updated = await prisma.ticket.update({
     where: { id: ticket.id },
     data: {
       approvalStatus: decision,
       finalWeight: decision === 'APPROVED' ? ticket.complexityWeight : ticket.finalWeight,
-      lastActivityAt: new Date(),
+      ...(rejected ? { status: 'CLOSED', closedAt: now, autoCloseAt: null } : {}),
+      lastActivityAt: now,
     },
   });
   await writeAudit(prisma, {
@@ -471,7 +475,7 @@ export async function decideApproval(
   });
   broadcast(
     'ticket.updated',
-    { id: ticket.id, ticketId: ticket.ticketId, approvalStatus: decision },
+    { id: ticket.id, ticketId: ticket.ticketId, approvalStatus: decision, status: updated.status },
     { managerOnly: decision === 'REJECTED' },
   );
   return updated;
